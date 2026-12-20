@@ -1,8 +1,10 @@
 package com.zipbuddy.extractor;
 
 import android.os.ParcelFileDescriptor;
+import com.zipbuddy.extractor.IExtractCallback;
 
 interface IExtractService {
-    String extract(in ParcelFileDescriptor zipFd, String destination) = 1;
+    String scan(in ParcelFileDescriptor zipFd) = 1;
+    String extract(in ParcelFileDescriptor zipFd, String destination, String selectedCategories, IExtractCallback callback) = 2;
     void destroy() = 16777114;
 }

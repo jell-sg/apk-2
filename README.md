@@ -1,23 +1,66 @@
-# ZipBuddy – Auto Asset Extractor
+# ZipBuddy — Premium Asset Extractor
 
-ZipBuddy scans a selected ZIP archive for entries whose path contains either:
+ZipBuddy is an Android app that scans a selected ZIP and extracts only Mobile Legends asset folders through Shizuku.
 
-- `art_ui_audio_astcinpack`
-- `art_ui_audio`
+## Features
+- Premium dark dashboard.
+- Smart folder scanner for separate `Art/`, `Audio/`, and `UI/` folders.
+- Supports combined folders named `art_ui_audio_astcinpack` and `art_ui_audio`.
+- Searches folders at different nesting depths inside the ZIP.
+- ZIP validation by reading archive entries before extraction.
+- Folder preview with checkboxes so users can select Art, Audio, UI, or PACK.
+- Live progress by file and bytes written.
+- Extraction history stored locally on the device.
+- Persistent error report for scan/extraction failures.
+- Completion/failure notification (Android 13+ asks for notification permission).
+- Uses Shizuku to write without a destination folder picker.
 
-Only matching asset-pack entries are extracted. The matching pack directory is removed from the output path so its contents are placed directly into:
+## Automatic destination
 
 `/storage/emulated/0/Android/data/com.mobile.legends/files/dragon2017/assets`
 
-## Usage
-1. Install and start Shizuku.
-2. Open ZipBuddy and grant its Shizuku permission.
-3. Tap **PILIH ZIP • SCAN & EKSTRAK OTOMATIS** and select the archive.
-4. ZipBuddy scans and extracts matching assets automatically. No destination-folder picker is shown.
+The destination is fixed in the app. It is not requested from the user.
 
-Other ZIP contents are skipped. Unsafe archive paths are rejected, and extraction is limited to 2 GiB and 100,000 entries. Existing files with the same path are overwritten.
+## How to use
+1. Install and start Shizuku.
+2. Open ZipBuddy and grant Shizuku permission.
+3. Tap **PILIH ZIP & MULAI SCAN**.
+4. Wait for ZIP validation and folder detection.
+5. Preview detected folders and check/uncheck Art, Audio, UI, or PACK.
+6. Tap **EKSTRAK FOLDER TERPILIH**.
+7. Follow live progress and the completion notification.
+
+## Folder layout support
+
+Separate folders:
+
+```text
+SkinPack.zip
+└── SkinPack/
+    ├── Art/
+    │   └── android/...
+    ├── Audio/
+    │   └── android/...
+    └── UI/
+        └── android/...
+```
+
+Combined folder:
+
+```text
+SkinPack.zip
+└── art_ui_audio_astcinpack/
+    └── ...
+```
+
+The scanner looks for matching directory path segments, not filenames containing the same words. For separate folders, the `Art/`, `Audio/`, and `UI/` directory names are retained under `assets` to avoid collisions. For a combined folder, its outer pack directory is stripped and its contents are placed under `assets`.
+
+## Safety notes
+- ZIP entries with absolute paths or `..` traversal are rejected/skipped by the path validation.
+- Maximum scan entries: 100,000.
+- Maximum extracted output: 2 GiB.
+- Files with the same output path are overwritten. Back up existing assets before extraction.
+- Android/ROM/MLBB updates can affect access to `Android/data`; Shizuku must be active and authorized.
 
 ## Build
-Run `gradle --no-daemon assembleDebug` in the project root, or use the included GitHub Actions workflow.
-
-Note: This source package has not been built in this environment. Android access to `Android/data` requires Shizuku to be active and authorized, and may vary by Android version/device. Back up the game assets before replacing files.
+GitHub Actions builds the debug APK using JDK 17, Gradle 8.11.1, and Android SDK 36. The APK is uploaded as the `ZipBuddy-debug-apk` workflow artifact.
