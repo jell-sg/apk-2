@@ -20,6 +20,7 @@ import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
@@ -47,6 +48,24 @@ class MainActivity : Activity() {
     private val permissionRequest = 200
     private val notificationRequest = 301
     private val destination = "/storage/emulated/0/Android/data/com.mobile.legends/files/dragon2017/assets"
+    private val firebaseApiKey = "AIzaSyBI4w2wOR94NQG3uuPbJzRIaomxKJP1ts8"
+    private val firebaseDatabaseUrl = "https://skinml-8871f.firebaseio.com"
+    private val licensePrefs by lazy { getSharedPreferences("ryuza_license", MODE_PRIVATE) }
+    @Volatile private var licenseVerified = false
+    @Volatile private var licenseCheckInProgress = false
+    private var lastLicenseCheckAt = 0L
+    private val periodicLicenseCheck = object : Runnable {
+        override fun run() {
+            if (licenseVerified && !licenseCheckInProgress) {
+                val saved = licensePrefs.getString("serial", "").orEmpty()
+                if (saved.isNotBlank()) verifySerialKey(saved, automatic = true)
+            }
+            if (licenseVerified) mainHandler.postDelayed(this, 120_000L)
+        }
+    }
+    private var licenseInput: EditText? = null
+    private var licenseStatusText: TextView? = null
+    private var licenseActionButton: Button? = null
     private val prefs by lazy { getSharedPreferences("zipbuddy_data", MODE_PRIVATE) }
     private var zipUri: Uri? = null
     private var zipName = "Belum ada file dipilih"
@@ -117,11 +136,12 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Shizuku.addRequestPermissionResultListener(permissionListener)
-        createNotificationChannel()
-        buildUi()
-        renderHistory()
-        renderErrors()
-        showSupportDialog()
+        val savedSerial = licensePrefs.getString("serial", "").orEmpty()
+        showLicenseGate(savedSerial)
+        if (savedSerial.isNotBlank()) {
+            updateLicenseStatus("Memverifikasi serial key ke server…", false)
+            verifySerialKey(savedSerial, automatic = true)
+        }
     }
 
     override fun onDestroy() {
@@ -137,6 +157,11 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         applyImmersiveMode()
+        val savedSerial = licensePrefs.getString("serial", "").orEmpty()
+        if (licenseVerified && savedSerial.isNotBlank() && !licenseCheckInProgress &&
+            SystemClock.elapsedRealtime() - lastLicenseCheckAt > 120_000L) {
+            verifySerialKey(savedSerial, automatic = true)
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -166,6 +191,292 @@ class MainActivity : Activity() {
         @Suppress("DEPRECATION")
         target.decorView.systemUiVisibility = immersiveFlags()
         target.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+    }
+
+    /** The app never opens its extractor UI until the server confirms the license. */
+    private fun showLicenseGate(prefill: String = "") {
+        licenseVerified = false
+        mainHandler.removeCallbacks(periodicLicenseCheck)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(24), dp(24), dp(24))
+            setBackgroundColor(Color.rgb(9, 12, 27))
+        }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(24), dp(22), dp(22))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(30, 35, 58), Color.rgb(22, 25, 47))).apply {
+                cornerRadius = dp(25).toFloat()
+                setStroke(dp(1), Color.rgb(92, 74, 153))
+            }
+        }
+        val mark = TextView(this).apply {
+            text = "R"
+            textSize = 30f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(137, 103, 255), Color.rgb(79, 54, 174))).apply { cornerRadius = dp(20).toFloat() }
+        }
+        panel.addView(mark, LinearLayout.LayoutParams(dp(68), dp(68)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(17) })
+        panel.addView(label("RYUZA OFFICIAL SCRIPT", 19f, Color.WHITE, true).apply { gravity = Gravity.CENTER })
+        panel.addView(label("LICENSE ACTIVATION", 10f, Color.rgb(181, 160, 255), true).apply {
+            gravity = Gravity.CENTER; letterSpacing = 0.15f; setPadding(0, dp(7), 0, dp(12))
+        })
+        panel.addView(label(
+            "Masukkan serial key untuk membuka aplikasi. Serial key akan diperiksa melalui Firebase. Pastikan perangkat terhubung ke internet.",
+            12f, Color.rgb(190, 199, 222), false
+        ).apply { gravity = Gravity.CENTER; setLineSpacing(dp(2).toFloat(), 1f) })
+
+        val input = EditText(this).apply {
+            setSingleLine(true)
+            hint = "RYS-XXXX-XXXX-XXXX-XXXX-XXXX"
+            setText(prefill)
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.rgb(120, 131, 160))
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(14, 20, 39)); cornerRadius = dp(14).toFloat()
+                setStroke(dp(1), Color.rgb(67, 76, 111))
+            }
+        }
+        licenseInput = input
+        panel.addView(input, params(top = 18))
+
+        val status = label("Internet diperlukan untuk memeriksa lisensi.", 11f, Color.rgb(155, 168, 197), false).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(4))
+        }
+        licenseStatusText = status
+        panel.addView(status)
+
+        val action = primaryButton("VERIFIKASI SERIAL KEY") {
+            val serial = input.text?.toString().orEmpty().trim()
+            if (serial.isBlank()) updateLicenseStatus("Masukkan serial key terlebih dahulu.", false)
+            else verifySerialKey(serial, automatic = false)
+        }
+        licenseActionButton = action
+        panel.addView(action, params(top = 13))
+        panel.addView(label("Gunakan serial key yang diberikan admin. Masa aktif dan status key dikontrol dari Firebase.",
+            10f, Color.rgb(125, 139, 171), false).apply { gravity = Gravity.CENTER; setPadding(0, dp(14), 0, 0) })
+        root.addView(panel, LinearLayout.LayoutParams(-1, -2))
+        setContentView(root)
+        applyImmersiveMode()
+    }
+
+    private fun updateLicenseStatus(message: String, success: Boolean) {
+        runOnUiThread {
+            licenseStatusText?.text = message
+            licenseStatusText?.setTextColor(if (success) Color.rgb(112, 224, 177) else Color.rgb(255, 177, 161))
+        }
+    }
+
+    private fun setLicenseBusy(busy: Boolean) {
+        runOnUiThread {
+            licenseActionButton?.isEnabled = !busy
+            licenseActionButton?.text = if (busy) "MEMERIKSA…" else "VERIFIKASI SERIAL KEY"
+            licenseInput?.isEnabled = !busy
+        }
+    }
+
+    private fun verifySerialKey(serialValue: String, automatic: Boolean) {
+        val serial = serialValue.trim().uppercase().replace(Regex("\\s+"), "")
+        if (licenseCheckInProgress) return
+        val appWasAlreadyOpen = licenseVerified
+        licenseCheckInProgress = true
+        setLicenseBusy(true)
+        updateLicenseStatus("Memeriksa serial key ke Firebase…", false)
+        Thread {
+            try {
+                val credentials = deriveLicenseCredentials(serial)
+                val tokenAndUid = getLicenseAuth(serial, credentials.first, credentials.second)
+                val idToken = tokenAndUid.first
+                val uid = tokenAndUid.second
+                val encodedUid = java.net.URLEncoder.encode(uid, "UTF-8")
+                val record = firebaseGet("$firebaseDatabaseUrl/licenses/$encodedUid.json", idToken)
+                if (record.length() == 0) throw IllegalStateException("LICENSE_NOT_FOUND")
+                if (!record.optBoolean("active", false)) throw IllegalStateException("LICENSE_REVOKED")
+                val expiresAt = record.optLong("expiresAtMs", 0L)
+                if (expiresAt <= 0L || System.currentTimeMillis() >= expiresAt) {
+                    throw IllegalStateException("LICENSE_EXPIRED")
+                }
+                licensePrefs.edit()
+                    .putString("serial", serial)
+                    .putString("simple_auth_refresh_token", tokenAndUid.third)
+                    .putString("simple_auth_serial", serial)
+                    .putString("simple_auth_uid", uid)
+                    .putLong("expiresAtMs", expiresAt)
+                    .apply()
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    licenseCheckInProgress = false
+                    licenseVerified = true
+                    lastLicenseCheckAt = SystemClock.elapsedRealtime()
+                    setLicenseBusy(false)
+                    if (!appWasAlreadyOpen) openLicensedApp()
+                    mainHandler.removeCallbacks(periodicLicenseCheck)
+                    mainHandler.postDelayed(periodicLicenseCheck, 120_000L)
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    licenseCheckInProgress = false
+                    licenseVerified = false
+                    mainHandler.removeCallbacks(periodicLicenseCheck)
+                    setLicenseBusy(false)
+                    val message = readableLicenseError(error.message)
+                    if (appWasAlreadyOpen) showLicenseGate(serial)
+                    updateLicenseStatus(message, false)
+                    if (automatic) licenseInput?.setText(serial)
+                }
+            }
+        }.start()
+    }
+
+    /** Derives a Firebase Auth account from the manually chosen serial key. */
+    private fun deriveLicenseCredentials(serial: String): Pair<String, String> {
+        if (serial.length < 10 || serial.length > 64 || !serial.matches(Regex("[A-Z0-9_-]+"))) {
+            throw IllegalStateException("FORMAT_INVALID")
+        }
+        fun sha256(value: String): String {
+            val bytes = java.security.MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+            return bytes.joinToString("") { "%02x".format(it) }
+        }
+        val emailHash = sha256("ryuza-license-email-v1:$serial")
+        val passwordHash = sha256("ryuza-license-password-v1:$serial")
+        return Pair("key-${emailHash.take(40)}@ryuza-license.app", "$passwordHash!Rz9")
+    }
+
+    private fun getLicenseAuth(serial: String, email: String, password: String): Triple<String, String, String> {
+        val storedSerial = licensePrefs.getString("simple_auth_serial", null)
+        val savedRefresh = licensePrefs.getString("simple_auth_refresh_token", null)
+        if (storedSerial == serial && !savedRefresh.isNullOrBlank()) {
+            try {
+                val refreshed = firebaseRefreshToken(savedRefresh)
+                val newIdToken = refreshed.optString("id_token")
+                val newRefresh = refreshed.optString("refresh_token", savedRefresh)
+                val uid = licensePrefs.getString("simple_auth_uid", null).orEmpty()
+                if (newIdToken.isNotBlank() && uid.isNotBlank()) return Triple(newIdToken, uid, newRefresh)
+            } catch (_: Exception) {
+                licensePrefs.edit().remove("simple_auth_refresh_token").apply()
+            }
+        }
+        val signedIn = firebasePost(
+            "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=$firebaseApiKey",
+            JSONObject().put("email", email).put("password", password).put("returnSecureToken", true),
+            null
+        )
+        val idToken = signedIn.optString("idToken")
+        val refreshToken = signedIn.optString("refreshToken")
+        val uid = signedIn.optString("localId")
+        if (idToken.isBlank() || refreshToken.isBlank() || uid.isBlank()) {
+            throw IllegalStateException("LICENSE_NOT_FOUND")
+        }
+        return Triple(idToken, uid, refreshToken)
+    }
+
+    private fun firebaseGet(endpoint: String, bearerToken: String): JSONObject {
+        var connection: HttpURLConnection? = null
+        try {
+            val separator = if (endpoint.contains("?")) "&" else "?"
+            val url = "$endpoint${separator}auth=${java.net.URLEncoder.encode(bearerToken, "UTF-8")}" 
+            connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 12000
+                readTimeout = 15000
+                setRequestProperty("Accept", "application/json")
+            }
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty().trim()
+            if (status !in 200..299) {
+                val error = try { JSONObject(raw).optString("error") } catch (_: Exception) { "HTTP $status" }
+                throw IllegalStateException(if (error.isBlank()) "PERMISSION_DENIED" else error)
+            }
+            if (raw.isBlank() || raw == "null") return JSONObject()
+            return JSONObject(raw)
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun readableLicenseError(raw: String?): String {
+        val value = raw.orEmpty()
+        return when {
+            value.contains("LICENSE_NOT_FOUND", true) || value.contains("EMAIL_NOT_FOUND", true) || value.contains("INVALID_PASSWORD", true) || value.contains("INVALID_LOGIN_CREDENTIALS", true) -> "Serial key tidak ditemukan. Periksa kembali kode kamu."
+            value.contains("LICENSE_EXPIRED", true) -> "Masa aktif serial key sudah berakhir. Hubungi admin."
+            value.contains("LICENSE_REVOKED", true) -> "Serial key telah dinonaktifkan oleh admin."
+            value.contains("NETWORK", true) || value.contains("Unable to resolve", true) || value.contains("UnknownHost", true) || value.contains("SocketTimeout", true) || value.contains("timed out", true) || value.contains("Failed to connect", true) -> "Tidak dapat terhubung ke Firebase. Periksa internet lalu coba lagi."
+            value.contains("FORMAT_INVALID", true) -> "Format key minimal 10 karakter dan hanya boleh berisi huruf, angka, tanda - atau _."
+            value.contains("PERMISSION_DENIED", true) || value.contains("permission denied", true) -> "Firebase menolak akses. Periksa Realtime Database Rules dan akun admin."
+            value.isBlank() -> "Verifikasi gagal. Periksa serial key dan koneksi internet."
+            else -> value.take(180)
+        }
+    }
+
+    private fun firebaseRefreshToken(refreshToken: String): JSONObject {
+        var connection: HttpURLConnection? = null
+        try {
+            val encodedToken = java.net.URLEncoder.encode(refreshToken, "UTF-8")
+            connection = (URL("https://securetoken.googleapis.com/v1/token?key=$firebaseApiKey").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 12000
+                readTimeout = 15000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                setRequestProperty("Accept", "application/json")
+            }
+            connection.outputStream.use { it.write("grant_type=refresh_token&refresh_token=$encodedToken".toByteArray(Charsets.UTF_8)) }
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            val json = if (raw.isBlank()) JSONObject() else JSONObject(raw)
+            if (status !in 200..299) throw IllegalStateException(json.optJSONObject("error")?.optString("message") ?: "Firebase token refresh failed")
+            return json
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun firebasePost(endpoint: String, body: JSONObject, bearerToken: String?): JSONObject {
+        var connection: HttpURLConnection? = null
+        try {
+            connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 12000
+                readTimeout = 15000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setRequestProperty("Accept", "application/json")
+                if (!bearerToken.isNullOrBlank()) setRequestProperty("Authorization", "Bearer $bearerToken")
+            }
+            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            val json = if (raw.isBlank()) JSONObject() else JSONObject(raw)
+            if (status !in 200..299) {
+                val error = json.optJSONObject("error")
+                val message = error?.optString("message") ?: json.optString("message")
+                throw IllegalStateException(if (message.isNullOrBlank()) "HTTP $status" else message)
+            }
+            return json
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun openLicensedApp() {
+        createNotificationChannel()
+        buildUi()
+        renderHistory()
+        renderErrors()
+        showSupportDialog()
     }
 
     private fun buildUi() {
