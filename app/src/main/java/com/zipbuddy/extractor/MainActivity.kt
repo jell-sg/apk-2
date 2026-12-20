@@ -132,10 +132,9 @@ class MainActivity : Activity() {
                 return
             }
             if (Shizuku.checkSelfPermission() == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                val p = Shizuku.newProcess(arrayOf("id"), null, null)
-                val output = p.inputStream.bufferedReader().readText().trim()
-                p.waitFor()
-                status.text = "Shizuku aktif • $output"
+                // Shizuku.newProcess is private in the public Shizuku API.
+                // Binder availability + granted permission are sufficient for this connection check.
+                status.text = "Shizuku aktif • izin diberikan"
             } else if (Shizuku.shouldShowRequestPermissionRationale()) {
                 status.text = "Buka Shizuku dan berikan izin untuk ZipBuddy."
                 Shizuku.requestPermission(200)
