@@ -2,6 +2,7 @@ package com.zipbuddy.extractor
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.ComponentName
@@ -16,6 +17,7 @@ import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.OpenableColumns
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -25,6 +27,8 @@ import android.widget.*
 import org.json.JSONArray
 import org.json.JSONObject
 import rikka.shizuku.Shizuku
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.DateFormat
 import java.util.Date
 
@@ -60,7 +64,7 @@ class MainActivity : Activity() {
     private val permissionListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
         if (requestCode == permissionRequest) {
             if (grantResult == PackageManager.PERMISSION_GRANTED) bindExtractService()
-            else setStatus("Izin Shizuku ditolak. Izinkan ZipBuddy di aplikasi Shizuku.", false)
+            else setStatus("Izin Shizuku ditolak. Izinkan Ryuza Official Script di aplikasi Shizuku.", false)
         }
     }
 
@@ -92,7 +96,7 @@ class MainActivity : Activity() {
         buildUi()
         renderHistory()
         renderErrors()
-        checkShizuku()
+        showSupportDialog()
     }
 
     override fun onDestroy() {
@@ -112,14 +116,14 @@ class MainActivity : Activity() {
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val brandIcon = TextView(this).apply {
-            text = "Z"; textSize = 22f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+            text = "R"; textSize = 22f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
             this.background = rounded(Color.rgb(112, 91, 255), 16)
         }
         header.addView(brandIcon, LinearLayout.LayoutParams(dp(48), dp(48)))
         val brandTexts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
-        brandTexts.addView(label("ZIPBUDDY", 13f, Color.rgb(173, 162, 255), true))
-        brandTexts.addView(label("ASSET EXTRACTOR", 10f, Color.rgb(143, 153, 181), true))
+        brandTexts.addView(label("RYUZA OFFICIAL SCRIPT", 12f, Color.rgb(220, 213, 255), true))
+        brandTexts.addView(label("MOBILE LEGENDS ASSET EXTRACTOR", 9f, Color.rgb(143, 153, 181), true))
         header.addView(brandTexts, LinearLayout.LayoutParams(0, -2, 1f))
         header.addView(pill("PREMIUM", Color.rgb(46, 38, 91), Color.rgb(195, 181, 255)))
         page.addView(header)
@@ -197,7 +201,7 @@ class MainActivity : Activity() {
         page.addView(errorCard, params(top = 12))
 
         page.addView(makeSecondaryButton("CEK / HUBUNGKAN SHIZUKU") { checkShizuku() }, params(top = 14))
-        page.addView(label("ZipBuddy • Smart asset extraction", 10f, Color.rgb(104, 116, 149), false).apply {
+        page.addView(label("Ryuza Official Script • Smart asset extraction", 10f, Color.rgb(104, 116, 149), false).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(22), 0, 0)
         })
         setContentView(ScrollView(this).apply { isFillViewport = true; setBackgroundColor(background); addView(page) })
@@ -425,9 +429,121 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun showSupportDialog() {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(19), dp(19), dp(19), dp(17))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(19, 25, 46))
+                cornerRadius = dp(23).toFloat()
+                setStroke(dp(1), Color.rgb(73, 66, 125))
+            }
+        }
+
+        panel.addView(label("RYUZA OFFICIAL SCRIPT", 17f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+        })
+        panel.addView(label("SUPPORT & THANK YOU", 10f, Color.rgb(176, 160, 255), true).apply {
+            gravity = Gravity.CENTER
+            letterSpacing = 0.12f
+            setPadding(0, dp(5), 0, dp(11))
+        })
+        panel.addView(label(
+            "Terima kasih sudah menggunakan Ryuza Official Script!\n\n" +
+                "Aplikasi ini dibuat untuk membantu proses pengelolaan dan ekstraksi asset dengan lebih mudah. " +
+                "Dukungan kamu sangat berarti untuk pengembangan, perbaikan, dan pembaruan aplikasi berikutnya.\n\n" +
+                "Bagi yang ingin mendukung, kamu bisa scan QRIS di bawah ini. Dukungan bersifat sukarela dan tidak wajib. Terima kasih!",
+            12f, Color.rgb(207, 215, 238), false
+        ).apply {
+            gravity = Gravity.CENTER
+            setLineSpacing(dp(2).toFloat(), 1f)
+        })
+
+        val qrFrame = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(7), dp(7), dp(7), dp(7))
+            background = rounded(Color.WHITE, 15)
+        }
+        val qrImage = ImageView(this).apply {
+            contentDescription = "QRIS Ryuza Official"
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setBackgroundColor(Color.WHITE)
+        }
+        qrFrame.addView(qrImage, LinearLayout.LayoutParams(dp(218), dp(307)))
+        panel.addView(qrFrame, LinearLayout.LayoutParams(-2, -2).apply {
+            topMargin = dp(15)
+            bottomMargin = dp(7)
+        })
+
+        val qrStatus = label("Memuat gambar QRIS…", 10f, Color.rgb(163, 174, 202), false).apply {
+            gravity = Gravity.CENTER
+        }
+        panel.addView(qrStatus)
+
+        val closeButton = Button(this).apply {
+            text = "TUTUP"
+            textSize = 12f
+            isAllCaps = false
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.rgb(108, 91, 255), Color.rgb(158, 77, 229))
+            ).apply { cornerRadius = dp(15).toFloat() }
+        }
+        panel.addView(closeButton, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(13) })
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(panel)
+        }
+        val dialog = AlertDialog.Builder(this).setView(scroll).create()
+        closeButton.setOnClickListener { dialog.dismiss() }
+        dialog.setOnDismissListener { checkShizuku() }
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        val maxWidth = resources.displayMetrics.widthPixels - dp(32)
+        dialog.window?.setLayout(minOf(dp(360), maxWidth), -2)
+
+        Thread {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL("https://i.ibb.co.com/yBg7SsKZ/image.png").openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 12000
+                    readTimeout = 15000
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", "Mozilla/5.0 RyuzaOfficialScript")
+                }
+                if (connection.responseCode !in 200..299) {
+                    throw IllegalStateException("HTTP ${connection.responseCode}")
+                }
+                val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) }
+                    ?: throw IllegalStateException("Gambar QRIS tidak dapat dibaca")
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed && dialog.isShowing) {
+                        qrImage.setImageBitmap(bitmap)
+                        qrStatus.text = "QRIS Ryuza Official • Scan untuk mendukung"
+                        qrStatus.setTextColor(Color.rgb(180, 231, 211))
+                    }
+                }
+            } catch (_: Exception) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed && dialog.isShowing) {
+                        qrStatus.text = "QRIS gagal dimuat. Periksa koneksi internet."
+                        qrStatus.setTextColor(Color.rgb(255, 174, 153))
+                    }
+                }
+            } finally {
+                connection?.disconnect()
+            }
+        }.start()
+    }
+
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
-            val channel = NotificationChannel("zipbuddy_status", "Status ZipBuddy", NotificationManager.IMPORTANCE_DEFAULT)
+            val channel = NotificationChannel("zipbuddy_status", "Status Ryuza Official Script", NotificationManager.IMPORTANCE_DEFAULT)
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
     }

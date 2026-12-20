@@ -1,6 +1,6 @@
-# ZipBuddy — Premium Asset Extractor
+# Ryuza Official Script — Premium Asset Extractor
 
-ZipBuddy is an Android app that scans a selected ZIP and extracts only Mobile Legends asset folders through Shizuku.
+Ryuza Official Script is an Android app that scans a selected ZIP and extracts only Mobile Legends asset folders through Shizuku.
 
 ## Features
 - Premium dark dashboard.
@@ -23,7 +23,7 @@ The destination is fixed in the app. It is not requested from the user.
 
 ## How to use
 1. Install and start Shizuku.
-2. Open ZipBuddy and grant Shizuku permission.
+2. Open Ryuza Official Script, close the optional support/QRIS welcome popup, then grant Shizuku permission.
 3. Tap **PILIH ZIP & MULAI SCAN**.
 4. Wait for ZIP validation and folder detection.
 5. Preview detected folders and check/uncheck Art, Audio, UI, or PACK.
@@ -68,4 +68,8 @@ The scanner looks for matching directory path segments, not filenames containing
 - Android/ROM/MLBB updates can affect access to `Android/data`; Shizuku must be active and authorized.
 
 ## Build
-GitHub Actions builds the debug APK using JDK 17, Gradle 8.11.1, and Android SDK 36. The APK is uploaded as the `ZipBuddy-debug-apk` workflow artifact.
+GitHub Actions builds the debug APK using JDK 17, Gradle 8.11.1, and Android SDK 36. The APK is uploaded as the `RyuzaOfficialScript-debug-apk` workflow artifact.
+
+## Support popup
+
+A welcome/support popup is shown when the app starts. It displays a voluntary support message and loads the Ryuza Official QRIS image from the configured HTTPS image URL. An internet connection is needed to load the QRIS image; extraction itself does not require internet access.
