@@ -9,7 +9,7 @@ ZipBuddy is an Android app that scans a selected ZIP and extracts only Mobile Le
 - Searches folders at different nesting depths inside the ZIP.
 - ZIP validation by reading archive entries before extraction.
 - Folder preview with checkboxes so users can select Art, Audio, UI, or PACK.
-- Live progress by file and bytes written.
+- Live progress by file and bytes written, with throttled updates for large archives.
 - Extraction history stored locally on the device.
 - Persistent error report for scan/extraction failures.
 - Completion/failure notification (Android 13+ asks for notification permission).
@@ -54,6 +54,11 @@ SkinPack.zip
 ```
 
 The scanner looks for matching directory path segments, not filenames containing the same words. For separate folders, the `Art/`, `Audio/`, and `UI/` directory names are retained under `assets` to avoid collisions. For a combined folder, its outer pack directory is stripped and its contents are placed under `assets`.
+
+## Stability fixes in v1.2
+- Uses separate file descriptors for ZIP validation/counting and extraction so the second pass always starts from the beginning.
+- Closes service-side ZIP descriptors after each pass.
+- Throttles progress Binder callbacks to avoid flooding the UI during large-file extraction.
 
 ## Safety notes
 - ZIP entries with absolute paths or `..` traversal are rejected/skipped by the path validation.

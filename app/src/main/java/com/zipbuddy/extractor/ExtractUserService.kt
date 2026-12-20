@@ -2,6 +2,7 @@ package com.zipbuddy.extractor
 
 import android.os.ParcelFileDescriptor
 import android.os.RemoteException
+import android.os.SystemClock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -19,8 +20,10 @@ class ExtractUserService : IExtractService.Stub() {
     private val maxEntries = 100_000
     private val maxBytes = 2L * 1024L * 1024L * 1024L
 
+    // Each call consumes its own descriptor. Never dup and reuse the same ZIP fd:
+    // duplicated descriptors share the underlying file offset on many providers.
     private fun zipStream(fd: ParcelFileDescriptor): ZipInputStream =
-        ZipInputStream(ParcelFileDescriptor.AutoCloseInputStream(ParcelFileDescriptor.dup(fd.fileDescriptor)).buffered())
+        ZipInputStream(ParcelFileDescriptor.AutoCloseInputStream(fd).buffered())
 
     private fun matchPath(name: String, isDirectory: Boolean): Match? {
         val normalized = name.replace('\\', '/')
@@ -49,6 +52,16 @@ class ExtractUserService : IExtractService.Stub() {
     }
 
     override fun scan(zipFd: ParcelFileDescriptor): String {
+        return try {
+            scanInternal(zipFd)
+        } catch (error: Exception) {
+            try { zipFd.close() } catch (_: Exception) { }
+            // Do not let checked I/O exceptions escape the Binder transaction.
+            throw IllegalStateException(error.message ?: "ZIP gagal dipindai.", error)
+        }
+    }
+
+    private fun scanInternal(zipFd: ParcelFileDescriptor): String {
         val counts = linkedMapOf("Art" to 0, "Audio" to 0, "UI" to 0, "PACK" to 0)
         val bytes = linkedMapOf("Art" to 0L, "Audio" to 0L, "UI" to 0L, "PACK" to 0L)
         var entries = 0
@@ -91,7 +104,26 @@ class ExtractUserService : IExtractService.Stub() {
     }
 
     override fun extract(
-        zipFd: ParcelFileDescriptor,
+        countZipFd: ParcelFileDescriptor,
+        extractZipFd: ParcelFileDescriptor,
+        destination: String,
+        selectedCategories: String,
+        callback: IExtractCallback
+    ): String {
+        return try {
+            extractInternal(countZipFd, extractZipFd, destination, selectedCategories, callback)
+        } catch (error: Exception) {
+            try { countZipFd.close() } catch (_: Exception) { }
+            try { extractZipFd.close() } catch (_: Exception) { }
+            // Binder can marshal RuntimeExceptions back to the app; a raw IOException
+            // escaping a Shizuku service can terminate that service process.
+            throw IllegalStateException(error.message ?: "Ekstraksi ZIP gagal.", error)
+        }
+    }
+
+    private fun extractInternal(
+        countZipFd: ParcelFileDescriptor,
+        extractZipFd: ParcelFileDescriptor,
         destination: String,
         selectedCategories: String,
         callback: IExtractCallback
@@ -108,7 +140,7 @@ class ExtractUserService : IExtractService.Stub() {
         var totalFiles = 0
         var expectedBytes = 0L
         var unknownSizes = false
-        zipStream(zipFd).use { zip ->
+        zipStream(countZipFd).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
                 if (!entry.isDirectory) {
@@ -118,13 +150,20 @@ class ExtractUserService : IExtractService.Stub() {
                         if (entry.size >= 0) expectedBytes += entry.size else unknownSizes = true
                     }
                 }
+                // Consume the current item so CRC/stream errors are also detected during validation.
+                val drain = ByteArray(16 * 1024)
+                while (zip.read(drain) >= 0) { }
                 zip.closeEntry()
             }
         }
 
+        if (totalFiles == 0) throw IOException("Folder yang dipilih tidak berisi file yang bisa diekstrak.")
+
         var extracted = 0
         var bytesWritten = 0L
-        zipStream(zipFd).use { zip ->
+        var lastProgressAt = 0L
+        var lastProgressBytes = 0L
+        zipStream(extractZipFd).use { zip ->
             var seen = 0
             while (true) {
                 val entry = zip.nextEntry ?: break
@@ -147,11 +186,19 @@ class ExtractUserService : IExtractService.Stub() {
                         bytesWritten += read
                         if (bytesWritten > maxBytes) throw IOException("Ukuran hasil ekstrak melebihi batas 2 GB.")
                         output.write(buffer, 0, read)
-                        try { callback.onProgress(extracted + 1, totalFiles, bytesWritten, if (unknownSizes) 0L else expectedBytes) } catch (_: RemoteException) { }
+                        val now = SystemClock.elapsedRealtime()
+                        // Throttle Binder/UI callbacks for large files to avoid flooding the main thread.
+                        if (bytesWritten - lastProgressBytes >= 512L * 1024L || now - lastProgressAt >= 200L) {
+                            try { callback.onProgress(extracted + 1, totalFiles, bytesWritten, if (unknownSizes) 0L else expectedBytes) } catch (_: RemoteException) { }
+                            lastProgressAt = now
+                            lastProgressBytes = bytesWritten
+                        }
                     }
                 }
                 extracted++
                 try { callback.onProgress(extracted, totalFiles, bytesWritten, if (unknownSizes) 0L else expectedBytes) } catch (_: RemoteException) { }
+                lastProgressAt = SystemClock.elapsedRealtime()
+                lastProgressBytes = bytesWritten
                 zip.closeEntry()
             }
         }

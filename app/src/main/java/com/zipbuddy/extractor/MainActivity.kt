@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.graphics.Color
 import android.graphics.Typeface
@@ -81,7 +82,7 @@ class MainActivity : Activity() {
 
     private val serviceArgs by lazy {
         Shizuku.UserServiceArgs(ComponentName(packageName, ExtractUserService::class.java.name))
-            .daemon(false).processNameSuffix("zipbuddy_extract").debuggable(false).version(8)
+            .daemon(false).processNameSuffix("zipbuddy_extract").debuggable(false).version(9)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -281,21 +282,35 @@ class MainActivity : Activity() {
         setStatus("Mengekstrak folder terpilih…", true)
         val selectedJson = JSONArray().apply { selectedFolders.forEach { put(it) } }.toString()
         Thread {
-            var pfd: ParcelFileDescriptor? = null
+            var countPfd: ParcelFileDescriptor? = null
+            var extractPfd: ParcelFileDescriptor? = null
             try {
-                pfd = contentResolver.openFileDescriptor(source, "r") ?: throw IllegalStateException("File ZIP tidak dapat dibuka")
+                // Use two independently opened descriptors. Counting consumes the first ZIP stream;
+                // extraction must start again from byte zero using the second descriptor.
+                val countDescriptor = contentResolver.openFileDescriptor(source, "r")
+                    ?: throw IllegalStateException("File ZIP tidak dapat dibuka untuk validasi")
+                countPfd = countDescriptor
+                val extractionDescriptor = contentResolver.openFileDescriptor(source, "r")
+                    ?: throw IllegalStateException("File ZIP tidak dapat dibuka untuk ekstraksi")
+                extractPfd = extractionDescriptor
+                var lastUiUpdate = 0L
                 val callback = object : IExtractCallback.Stub() {
                     override fun onProgress(currentFile: Int, totalFiles: Int, bytesWritten: Long, totalBytes: Long) {
+                        val now = SystemClock.elapsedRealtime()
+                        if (now - lastUiUpdate < 150L && currentFile < totalFiles) return
+                        lastUiUpdate = now
                         val percent = if (totalBytes > 0) ((bytesWritten * 100L) / totalBytes).toInt().coerceIn(0, 100)
                             else if (totalFiles > 0) ((currentFile * 100f) / totalFiles).toInt().coerceIn(0, 100) else 0
                         runOnUiThread {
+                            if (isFinishing || isDestroyed) return@runOnUiThread
                             progressBar.progress = percent
                             progressText.text = "$percent%  •  $currentFile / $totalFiles file  •  ${formatBytes(bytesWritten)}${if (totalBytes > 0) " / ${formatBytes(totalBytes)}" else ""}"
                         }
                     }
                 }
-                val result = service.extract(pfd, destination, selectedJson, callback)
+                val result = service.extract(countDescriptor, extractionDescriptor, destination, selectedJson, callback)
                 runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
                     progressBar.progress = 100
                     progressText.text = "100% • $result"
                     setStatus("Ekstraksi berhasil diselesaikan", true)
@@ -305,8 +320,9 @@ class MainActivity : Activity() {
                     extractButton.isEnabled = selectedFolders.isNotEmpty()
                 }
             } catch (e: Exception) {
-                val message = e.message ?: "Kesalahan tidak diketahui"
+                val message = e.message ?: e.javaClass.simpleName.ifBlank { "Kesalahan tidak diketahui" }
                 runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
                     progressText.text = "Ekstraksi gagal: $message"
                     setStatus("Ekstraksi gagal", false)
                     addError("Ekstraksi", message)
@@ -314,7 +330,10 @@ class MainActivity : Activity() {
                     isExtracting = false; scanButton.isEnabled = true
                     extractButton.isEnabled = selectedFolders.isNotEmpty()
                 }
-            } finally { try { pfd?.close() } catch (_: Exception) { } }
+            } finally {
+                try { countPfd?.close() } catch (_: Exception) { }
+                try { extractPfd?.close() } catch (_: Exception) { }
+            }
         }.start()
     }
 
