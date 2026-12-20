@@ -3,6 +3,7 @@ package com.zipbuddy.extractor
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Dialog
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.ComponentName
@@ -14,6 +15,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.OpenableColumns
@@ -21,8 +24,13 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.ClipDrawable
+import android.graphics.drawable.LayerDrawable
 import android.view.Gravity
 import android.view.View
+import android.view.Window
+import android.view.WindowManager
 import android.view.HapticFeedbackConstants
 import android.view.animation.DecelerateInterpolator
 import android.widget.*
@@ -49,6 +57,13 @@ class MainActivity : Activity() {
     private var isExtracting = false
     private var pendingNotification: Pair<String, String>? = null
     private var previewInProgress = false
+    private var progressDialog: Dialog? = null
+    private var progressPopupBar: ProgressBar? = null
+    private var progressPopupPercent: TextView? = null
+    private var progressPopupDetail: TextView? = null
+    private var progressPopupStatus: TextView? = null
+    private var progressPopupIcon: TextView? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var selectedPage = 0
     private val pageViews = mutableListOf<View>()
     private val navItems = mutableListOf<LinearLayout>()
@@ -110,15 +125,53 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
+        progressDialog?.dismiss()
+        progressDialog = null
         Shizuku.removeRequestPermissionResultListener(permissionListener)
         try { Shizuku.unbindUserService(serviceArgs, serviceConnection, false) } catch (_: Exception) { }
         super.onDestroy()
     }
 
+
+    override fun onResume() {
+        super.onResume()
+        applyImmersiveMode()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applyImmersiveMode()
+    }
+
+    private fun immersiveFlags(): Int = (
+        View.SYSTEM_UI_FLAG_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        )
+
+    private fun applyImmersiveMode() {
+        if (::pageHost.isInitialized || window.decorView != null) {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = immersiveFlags()
+            window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        }
+    }
+
+    private fun applyImmersiveToWindow(target: Window?) {
+        if (target == null) return
+        @Suppress("DEPRECATION")
+        target.decorView.systemUiVisibility = immersiveFlags()
+        target.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+    }
+
     private fun buildUi() {
         window.statusBarColor = Color.rgb(9, 12, 27)
         window.navigationBarColor = Color.rgb(9, 12, 27)
-        window.decorView.systemUiVisibility = 0
+        applyImmersiveMode()
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -552,38 +605,205 @@ class MainActivity : Activity() {
     private fun showPreviewConfirmation(result: JSONObject) {
         val files = result.optInt("files")
         val required = result.optLong("requiredBytes")
+        val requiredIfSkipping = result.optLong("requiredBytesIfSkipping", required)
         val available = result.optLong("availableBytes")
         val conflicts = result.optInt("conflicts")
         val paths = result.optJSONArray("previewPaths") ?: JSONArray()
         val conflictPaths = result.optJSONArray("conflictPaths") ?: JSONArray()
-        val details = StringBuilder()
-            .append("Folder dipilih: ${selectedFolders.joinToString(", ")}\n")
-            .append("Jumlah file: $files\n")
-            .append("Ukuran asset: ${formatBytes(required)}\n")
-            .append("Ruang tersedia: ${if (available > 0) formatBytes(available) else "tidak terdeteksi"}\n")
-            .append("File yang sudah ada / duplikat: $conflicts\n\n")
-            .append("Contoh isi yang akan diekstrak:\n")
-        for (i in 0 until minOf(paths.length(), 12)) details.append("• ").append(paths.optString(i)).append('\n')
-        if (paths.length() > 12) details.append("• dan ${paths.length() - 12} file lainnya…\n")
-        if (conflicts > 0 && conflictPaths.length() > 0) {
-            details.append("\nContoh file bentrok:\n")
-            for (i in 0 until minOf(conflictPaths.length(), 6)) details.append("• ").append(conflictPaths.optString(i)).append('\n')
-            if (conflicts > 6) details.append("• dan file bentrok lainnya…\n")
-        }
-        details.append("\nTujuan: ").append(destination)
 
-        val builder = AlertDialog.Builder(this)
-            .setTitle("Preview Folder & Storage")
-            .setMessage(details.toString())
-            .setNegativeButton("BATAL", null)
-        if (conflicts > 0) {
-            builder.setPositiveButton("TIMPA FILE LAMA") { _, _ -> tapFeedback(window.decorView); checkSpaceAndExtract(result, overwriteExisting = true) }
-                .setNeutralButton("LEWATI FILE LAMA") { _, _ -> tapFeedback(window.decorView); checkSpaceAndExtract(result, overwriteExisting = false) }
-        } else {
-            builder.setPositiveButton("EKSTRAK SEKARANG") { _, _ -> tapFeedback(window.decorView); checkSpaceAndExtract(result, overwriteExisting = false) }
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        dialog.setCancelable(true)
+
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(19), dp(18), dp(19), dp(16))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(24, 29, 52), Color.rgb(14, 19, 37))).apply {
+                cornerRadius = dp(27).toFloat()
+                setStroke(dp(1), Color.rgb(83, 70, 137))
+            }
+            elevation = dp(16).toFloat()
         }
-        builder.show()
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titleBlock = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titleBlock.addView(label("NEBULA • SMART PREVIEW", 9f, Color.rgb(184, 159, 255), true).apply { letterSpacing = 0.13f })
+        titleBlock.addView(label("Review extraction", 21f, Color.WHITE, true).apply { setPadding(0, dp(3), 0, 0) })
+        header.addView(titleBlock, LinearLayout.LayoutParams(0, -2, 1f))
+        val close = TextView(this).apply {
+            text = "×"; textSize = 26f; gravity = Gravity.CENTER
+            setTextColor(Color.rgb(211, 216, 238)); background = rounded(Color.rgb(41, 47, 72), 22)
+            isClickable = true; isFocusable = true
+            setOnClickListener { tapFeedback(this); dialog.dismiss() }
+        }
+        header.addView(close, LinearLayout.LayoutParams(dp(38), dp(38)))
+        panel.addView(header)
+
+        val selectedLabel = selectedFolders.joinToString("  •  ")
+        val selectedChip = TextView(this).apply {
+            text = "FOLDER TERPILIH   $selectedLabel"
+            textSize = 10f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(218, 207, 255)); setPadding(dp(11), dp(10), dp(11), dp(10))
+            background = rounded(Color.rgb(48, 39, 88), 13)
+        }
+        panel.addView(selectedChip, params(top = 13))
+
+        val metrics = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun metric(title: String, value: String, accent: Int): LinearLayout {
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(11), dp(12), dp(8), dp(11))
+                background = rounded(Color.rgb(31, 39, 66), 15)
+                addView(label(title, 9f, Color.rgb(153, 166, 198), true))
+                addView(label(value, 17f, accent, true).apply { setPadding(0, dp(5), 0, 0) })
+            }
+        }
+        metrics.addView(metric("TOTAL FILE", files.toString(), Color.WHITE), LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(5) })
+        metrics.addView(metric("UKURAN", formatBytes(required), Color.rgb(190, 169, 255)), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
+        metrics.addView(metric("KONFLIK", conflicts.toString(), if (conflicts > 0) Color.rgb(255, 190, 132) else Color.rgb(103, 224, 177)), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(5) })
+        panel.addView(metrics, params(top = 11))
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            clipToPadding = false
+            setPadding(0, dp(12), 0, dp(4))
+        }
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        val storageCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(25, 47, 54)); cornerRadius = dp(17).toFloat()
+                setStroke(dp(1), Color.rgb(44, 105, 91))
+            }
+        }
+        val storageHead = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val storageIcon = TextView(this).apply {
+            text = "◈"; textSize = 20f; gravity = Gravity.CENTER
+            setTextColor(Color.rgb(101, 231, 185)); background = rounded(Color.rgb(31, 76, 69), 12)
+        }
+        storageHead.addView(storageIcon, LinearLayout.LayoutParams(dp(38), dp(38)))
+        val storageTitles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, 0, 0) }
+        storageTitles.addView(label("STORAGE CHECK", 9f, Color.rgb(123, 225, 190), true))
+        storageTitles.addView(label("Pemeriksaan ruang tujuan", 12f, Color.WHITE, true).apply { setPadding(0, dp(2), 0, 0) })
+        storageHead.addView(storageTitles)
+        storageCard.addView(storageHead)
+        val overwriteFits = available <= 0L || required <= available
+        val skipFits = available <= 0L || requiredIfSkipping <= available
+        val storageDesc = if (available > 0L && conflicts > 0) {
+            "Jika timpa: ${formatBytes(required)}  •  Jika lewati: ${formatBytes(requiredIfSkipping)}\nTersedia: ${formatBytes(available)}"
+        } else if (available > 0L) {
+            "Butuh ${formatBytes(required)}  •  Tersedia ${formatBytes(available)}"
+        } else "Ruang tersedia belum dapat dibaca. Pastikan ruang penyimpanan mencukupi."
+        storageCard.addView(label(storageDesc, 11f, Color.rgb(205, 220, 219), false).apply { setPadding(0, dp(10), 0, dp(7)) })
+        val storageState = when {
+            available <= 0L -> "CEK MANUAL"
+            overwriteFits -> "RUANG MENCUKUPI"
+            skipFits -> "CUKUP JIKA LEWATI"
+            else -> "RUANG TIDAK CUKUP"
+        }
+        val storageOkay = available > 0L && (overwriteFits || skipFits)
+        storageCard.addView(pill(storageState,
+            if (storageOkay) Color.rgb(31, 86, 70) else Color.rgb(94, 55, 49),
+            if (storageOkay) Color.rgb(145, 255, 211) else Color.rgb(255, 193, 161)))
+        body.addView(storageCard)
+
+        body.addView(label("FILE YANG AKAN DIEKSTRAK", 9f, Color.rgb(184, 159, 255), true).apply {
+            letterSpacing = 0.1f; setPadding(0, dp(15), 0, dp(7))
+        })
+        val pathCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(5), dp(12), dp(5))
+            background = rounded(Color.rgb(29, 36, 60), 15)
+        }
+        if (paths.length() == 0) {
+            pathCard.addView(label("Tidak ada contoh path tersedia.", 11f, Color.rgb(160, 172, 201), false).apply { setPadding(0, dp(7), 0, dp(7)) })
+        } else {
+            for (i in 0 until minOf(paths.length(), 10)) {
+                val pathRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                pathRow.addView(label("↳", 13f, Color.rgb(166, 137, 255), true).apply { setPadding(0, 0, dp(8), 0) })
+                pathRow.addView(label(paths.optString(i), 10f, Color.rgb(218, 225, 244), false), LinearLayout.LayoutParams(0, -2, 1f))
+                pathCard.addView(pathRow, params(top = 5))
+            }
+            if (paths.length() > 10) pathCard.addView(label("+ ${paths.length() - 10} file lainnya", 10f, Color.rgb(155, 168, 197), true).apply { setPadding(0, dp(8), 0, dp(6)) })
+        }
+        body.addView(pathCard)
+
+        if (conflicts > 0 && conflictPaths.length() > 0) {
+            body.addView(label("FILE LAMA YANG BENTROK", 9f, Color.rgb(255, 190, 132), true).apply { setPadding(0, dp(14), 0, dp(7)) })
+            val conflictCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(6), dp(12), dp(6))
+                background = rounded(Color.rgb(57, 39, 43), 14)
+            }
+            for (i in 0 until minOf(conflictPaths.length(), 5)) {
+                conflictCard.addView(label("!  ${conflictPaths.optString(i)}", 10f, Color.rgb(255, 209, 178), false).apply { setPadding(0, dp(5), 0, dp(5)) })
+            }
+            if (conflicts > 5) conflictCard.addView(label("+ ${conflicts - 5} konflik lainnya", 10f, Color.rgb(220, 173, 149), true).apply { setPadding(0, dp(5), 0, dp(5)) })
+            body.addView(conflictCard)
+        }
+        body.addView(label("TARGET EKSTRAKSI", 9f, Color.rgb(184, 159, 255), true).apply { setPadding(0, dp(14), 0, dp(6)) })
+        body.addView(label(destination, 10f, Color.rgb(167, 181, 210), false))
+        scroll.addView(body)
+        panel.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(12), 0, 0)
+        }
+        if (conflicts > 0) {
+            val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val skipButton = dialogActionButton("LEWATI FILE LAMA", false) {
+                tapFeedback(it); dialog.dismiss(); checkSpaceAndExtract(result, overwriteExisting = false)
+            }
+            val overwriteButton = dialogActionButton("TIMPA FILE LAMA", true) {
+                tapFeedback(it); dialog.dismiss(); checkSpaceAndExtract(result, overwriteExisting = true)
+            }
+            actionRow.addView(skipButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(5) })
+            actionRow.addView(overwriteButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(5) })
+            footer.addView(actionRow)
+        } else {
+            footer.addView(dialogActionButton("EKSTRAK SEKARANG  →", true) {
+                tapFeedback(it); dialog.dismiss(); checkSpaceAndExtract(result, overwriteExisting = false)
+            }, LinearLayout.LayoutParams(-1, dp(48)))
+        }
+        footer.addView(label("BATAL", 10f, Color.rgb(159, 171, 199), true).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(2)); isClickable = true
+            setOnClickListener { tapFeedback(this); dialog.dismiss() }
+        })
+        panel.addView(footer)
+
+        dialog.setContentView(panel)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        dialog.window?.setDimAmount(0.68f)
+        dialog.show()
+        val width = minOf(dp(430), resources.displayMetrics.widthPixels - dp(28))
+        val height = minOf((resources.displayMetrics.heightPixels * 0.84f).toInt(), dp(680))
+        dialog.window?.setLayout(width, height)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        applyImmersiveToWindow(dialog.window)
         setStatus("Preview siap • $files file • ${if (conflicts > 0) "$conflicts konflik ditemukan" else "tidak ada konflik"}", true)
+    }
+
+    private fun dialogActionButton(value: String, primary: Boolean, action: (View) -> Unit): Button {
+        return Button(this).apply {
+            text = value; textSize = 10f; isAllCaps = false; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            background = if (primary) GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.rgb(111, 88, 246), Color.rgb(158, 82, 225))).apply { cornerRadius = dp(14).toFloat() }
+            else GradientDrawable().apply {
+                setColor(Color.rgb(42, 49, 75)); cornerRadius = dp(14).toFloat()
+                setStroke(dp(1), Color.rgb(82, 91, 127))
+            }
+            setPadding(dp(7), dp(5), dp(7), dp(5))
+            setOnClickListener { action(this) }
+        }
     }
 
 
@@ -593,17 +813,144 @@ class MainActivity : Activity() {
             else preview.optLong("requiredBytesIfSkipping", preview.optLong("requiredBytes"))
         if (available > 0 && needed > available) {
             setStatus("Ruang penyimpanan tidak mencukupi", false)
-            AlertDialog.Builder(this)
+            val warning = AlertDialog.Builder(this)
                 .setTitle("Penyimpanan tidak cukup")
                 .setMessage("Pilihan ini membutuhkan sekitar ${formatBytes(needed)}, sedangkan ruang tersedia hanya ${formatBytes(available)}. Kosongkan penyimpanan lalu coba lagi.")
                 .setPositiveButton("MENGERTI", null)
-                .show()
+                .create()
+            warning.show()
+            applyImmersiveToWindow(warning.window)
             return
         }
         if (available <= 0) {
             storageStatusText.text = "Peringatan: ruang kosong tidak dapat dibaca oleh sistem. Lanjutkan dengan memastikan penyimpanan mencukupi."
         }
         startExtraction(overwriteExisting)
+    }
+
+    private fun showExtractionProgressPopup() {
+        mainHandler.removeCallbacksAndMessages(null)
+        progressDialog?.dismiss()
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        dialog.setCancelable(false)
+
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(23), dp(23), dp(23), dp(22))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(29, 33, 61), Color.rgb(15, 20, 39))).apply {
+                cornerRadius = dp(27).toFloat()
+                setStroke(dp(1), Color.rgb(91, 76, 151))
+            }
+            elevation = dp(16).toFloat()
+        }
+        val icon = TextView(this).apply {
+            text = "✦"; textSize = 29f; gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(135, 105, 255), Color.rgb(86, 61, 182))).apply { cornerRadius = dp(22).toFloat() }
+        }
+        panel.addView(icon, LinearLayout.LayoutParams(dp(64), dp(64)))
+        panel.addView(label("RYUZA EXTRACT ENGINE", 9f, Color.rgb(183, 163, 255), true).apply {
+            gravity = Gravity.CENTER; letterSpacing = 0.13f; setPadding(0, dp(17), 0, dp(5))
+        })
+        panel.addView(label("Sedang mengekstrak", 20f, Color.WHITE, true).apply { gravity = Gravity.CENTER })
+        val status = label("Menyiapkan file asset…", 11f, Color.rgb(165, 178, 207), false).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(17))
+        }
+        panel.addView(status)
+
+        val progressTrack = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(13), dp(13), dp(13), dp(13))
+            background = rounded(Color.rgb(35, 42, 70), 17)
+        }
+        val percentRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val percent = label("0%", 27f, Color.WHITE, true)
+        percentRow.addView(percent, LinearLayout.LayoutParams(0, -2, 1f))
+        percentRow.addView(pill("LIVE", Color.rgb(39, 68, 73), Color.rgb(124, 237, 202)))
+        progressTrack.addView(percentRow)
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100; progress = 0
+            val track = GradientDrawable().apply {
+                setColor(Color.rgb(66, 71, 100))
+                cornerRadius = dp(12).toFloat()
+            }
+            val fill = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.rgb(142, 119, 255), Color.rgb(193, 128, 255))).apply {
+                cornerRadius = dp(12).toFloat()
+            }
+            progressDrawable = LayerDrawable(arrayOf(
+                track,
+                ClipDrawable(fill, Gravity.START, ClipDrawable.HORIZONTAL)
+            )).apply {
+                setId(0, android.R.id.background)
+                setId(1, android.R.id.progress)
+            }
+        }
+        progressTrack.addView(bar, LinearLayout.LayoutParams(-1, dp(7)).apply { topMargin = dp(12); bottomMargin = dp(10) })
+        val detail = label("0 / 0 file  •  0 B ditulis", 10f, Color.rgb(174, 185, 210), false)
+        progressTrack.addView(detail)
+        panel.addView(progressTrack, params(top = 2))
+
+        val foot = label("Jangan tutup aplikasi selama proses berlangsung.", 10f, Color.rgb(132, 147, 180), false).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(15), 0, 0)
+        }
+        panel.addView(foot)
+        dialog.setContentView(panel)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        dialog.window?.setDimAmount(0.72f)
+        dialog.show()
+        dialog.window?.setLayout(minOf(dp(370), resources.displayMetrics.widthPixels - dp(38)), -2)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        applyImmersiveToWindow(dialog.window)
+
+        progressDialog = dialog
+        progressPopupBar = bar
+        progressPopupPercent = percent
+        progressPopupDetail = detail
+        progressPopupStatus = status
+        progressPopupIcon = icon
+        panel.alpha = 0.92f
+        panel.scaleX = 0.96f
+        panel.scaleY = 0.96f
+        panel.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(DecelerateInterpolator()).start()
+    }
+
+    private fun updateExtractionProgressPopup(percent: Int, currentFile: Int, totalFiles: Int, bytesWritten: Long) {
+        val safePercent = percent.coerceIn(0, 100)
+        progressPopupBar?.let { it.setProgress(safePercent, true) }
+        progressPopupPercent?.text = "$safePercent%"
+        progressPopupDetail?.text = "$currentFile / $totalFiles file  •  ${formatBytes(bytesWritten)} ditulis"
+        progressPopupStatus?.text = if (safePercent >= 100) "Menyelesaikan proses…" else "Sedang menyalin asset ke folder tujuan…"
+    }
+
+    private fun finishExtractionProgressPopup(success: Boolean, detail: String) {
+        if (success) {
+            progressPopupBar?.setProgress(100, true)
+            progressPopupPercent?.text = "100%"
+            progressPopupIcon?.text = "✓"
+            progressPopupIcon?.setTextColor(Color.rgb(155, 255, 213))
+            progressPopupStatus?.text = "Ekstraksi berhasil diselesaikan"
+            progressPopupDetail?.text = detail
+        } else {
+            progressPopupIcon?.text = "!"
+            progressPopupIcon?.setTextColor(Color.rgb(255, 179, 155))
+            progressPopupStatus?.text = "Ekstraksi tidak selesai"
+            progressPopupDetail?.text = detail.take(150)
+        }
+        mainHandler.postDelayed({
+            progressDialog?.dismiss()
+            progressDialog = null
+            progressPopupBar = null
+            progressPopupPercent = null
+            progressPopupDetail = null
+            progressPopupStatus = null
+            progressPopupIcon = null
+            applyImmersiveMode()
+        }, 2300L)
     }
 
     private fun startExtraction(overwriteExisting: Boolean) {
@@ -616,6 +963,7 @@ class MainActivity : Activity() {
         setFolderChecksEnabled(false)
         progressBar.progress = 0
         progressText.text = "Menyiapkan ekstraksi…"
+        showExtractionProgressPopup()
         setStatus(if (overwriteExisting) "Mengekstrak dan mengganti file yang sama…" else "Mengekstrak dan melewati file yang sudah ada…", true)
         tapFeedback(extractButton)
         val selectedJson = JSONArray().apply { selectedFolders.forEach { put(it) } }.toString()
@@ -638,6 +986,7 @@ class MainActivity : Activity() {
                             if (isFinishing || isDestroyed) return@runOnUiThread
                             progressBar.progress = percent
                             progressText.text = "$percent%  •  $currentFile / $totalFiles file  •  ${formatBytes(bytesWritten)} telah ditulis"
+                            updateExtractionProgressPopup(percent, currentFile, totalFiles, bytesWritten)
                         }
                     }
                 }
@@ -646,6 +995,7 @@ class MainActivity : Activity() {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     progressBar.progress = 100
                     progressText.text = "100% • $result"
+                    finishExtractionProgressPopup(true, result)
                     setStatus("Ekstraksi berhasil diselesaikan", true)
                     addHistory(zipName, result)
                     showFinishedNotification("Ekstraksi selesai", "$zipName berhasil diproses.")
@@ -659,6 +1009,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     progressText.text = "Ekstraksi gagal: $message"
+                    finishExtractionProgressPopup(false, message)
                     setStatus("Ekstraksi gagal", false)
                     addError("Ekstraksi", message)
                     showFinishedNotification("Ekstraksi gagal", message)
@@ -851,6 +1202,7 @@ class MainActivity : Activity() {
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
         val maxWidth = resources.displayMetrics.widthPixels - dp(32)
         dialog.window?.setLayout(minOf(dp(360), maxWidth), -2)
+        applyImmersiveToWindow(dialog.window)
 
         Thread {
             var connection: HttpURLConnection? = null
