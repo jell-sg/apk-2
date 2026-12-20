@@ -60,7 +60,7 @@ class MainActivity : Activity() {
             .daemon(false)
             .processNameSuffix("zipbuddy_extract")
             .debuggable(false)
-            .version(3)
+            .version(4)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

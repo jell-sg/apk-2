@@ -21,7 +21,10 @@ class ExtractUserService : IExtractService.Stub() {
         val maxTotalBytes = 2L * 1024L * 1024L * 1024L
         val maxEntries = 100_000
         var seenEntries = 0
-        val markers = listOf("artuiaudioastcinpack", "artuiaudio")
+        // ZIP packs vary: some use one combined folder, while others (like
+        // the supplied Brody example) contain separate Art/, Audio/, and UI/ folders.
+        val combinedMarkers = listOf("artuiaudioastcinpack", "artuiaudio")
+        val categoryMarkers = setOf("art", "audio", "ui")
 
         ZipInputStream(FileInputStream(zipFd.fileDescriptor).buffered()).use { zip ->
             while (true) {
@@ -42,9 +45,10 @@ class ExtractUserService : IExtractService.Stub() {
                 val markerIndex = parts.indices.firstOrNull { index ->
                     val part = parts[index]
                     val key = part.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
-                    val isMarker = markers.any { marker -> key.contains(marker) }
                     val isDirectorySegment = index < parts.lastIndex || entry.isDirectory
-                    isMarker && isDirectorySegment
+                    val isCombinedPack = combinedMarkers.any { marker -> key.contains(marker) }
+                    val isCategoryFolder = key in categoryMarkers
+                    isDirectorySegment && (isCombinedPack || isCategoryFolder)
                 }
                 if (markerIndex == null) {
                     skipped++
@@ -52,9 +56,16 @@ class ExtractUserService : IExtractService.Stub() {
                     continue
                 }
 
-                // Strip the matched folder itself. Only files below that folder
-                // are copied, with their internal subfolder structure preserved.
-                val relativeParts = parts.drop(markerIndex + 1)
+                val matchedName = parts[markerIndex]
+                val matchedKey = matchedName.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
+                // For separate category folders, keep Art/Audio/UI in the output
+                // to prevent their android/ subfolders from overwriting each other.
+                // For a combined pack folder, strip only that outer pack folder.
+                val relativeParts = if (matchedKey in categoryMarkers) {
+                    parts.drop(markerIndex)
+                } else {
+                    parts.drop(markerIndex + 1)
+                }
                 if (entry.isDirectory || relativeParts.isEmpty()) {
                     zip.closeEntry()
                     continue
@@ -84,9 +95,9 @@ class ExtractUserService : IExtractService.Stub() {
         }
 
         if (extracted == 0) {
-            return "Tidak menemukan art_ui_audio_astcinpack atau art_ui_audio di dalam ZIP. Tidak ada file yang diekstrak."
+            return "Tidak menemukan folder Art, Audio, UI, art_ui_audio_astcinpack, atau art_ui_audio di dalam ZIP. Tidak ada file yang diekstrak."
         }
-        return "Selesai! $extracted file asset berhasil diekstrak ke ${root.path}. Item lain dilewati: $skipped."
+        return "Selesai! $extracted file dari folder asset (Art/Audio/UI atau folder pack gabungan) berhasil diekstrak ke ${root.path}. Item lain dilewati: $skipped."
     }
 
     override fun destroy() {
