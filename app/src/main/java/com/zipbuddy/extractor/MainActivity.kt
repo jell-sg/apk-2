@@ -113,7 +113,7 @@ class MainActivity : Activity() {
         val brandIcon = TextView(this).apply {
             text = "Z"; textSize = 22f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
-            background = rounded(Color.rgb(112, 91, 255), 16)
+            this.background = rounded(Color.rgb(112, 91, 255), 16)
         }
         header.addView(brandIcon, LinearLayout.LayoutParams(dp(48), dp(48)))
         val brandTexts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
