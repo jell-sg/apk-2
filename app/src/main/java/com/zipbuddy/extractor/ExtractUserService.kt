@@ -35,22 +35,26 @@ class ExtractUserService : IExtractService.Stub() {
                 }
 
                 val parts = normalized.split('/').filter { it.isNotEmpty() }
-                val markerIndex = parts.indexOfFirst { part ->
+                // A match is valid only when the marker names a directory:
+                // either the ZIP explicitly marks it as a directory, or it is a
+                // parent path segment (there are more path segments after it).
+                // A file whose own filename contains the marker is never extracted.
+                val markerIndex = parts.indices.firstOrNull { index ->
+                    val part = parts[index]
                     val key = part.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
-                    markers.any { marker -> key.contains(marker) }
+                    val isMarker = markers.any { marker -> key.contains(marker) }
+                    val isDirectorySegment = index < parts.lastIndex || entry.isDirectory
+                    isMarker && isDirectorySegment
                 }
-                if (markerIndex < 0) {
+                if (markerIndex == null) {
                     skipped++
                     zip.closeEntry()
                     continue
                 }
 
-                // Remove the matched asset-pack directory from the output path so its
-                // contents are placed directly inside the game's assets directory.
-                val relativeParts = parts.drop(markerIndex + 1).toMutableList()
-                if (relativeParts.isEmpty() && !entry.isDirectory) {
-                    relativeParts.add(parts[markerIndex])
-                }
+                // Strip the matched folder itself. Only files below that folder
+                // are copied, with their internal subfolder structure preserved.
+                val relativeParts = parts.drop(markerIndex + 1)
                 if (entry.isDirectory || relativeParts.isEmpty()) {
                     zip.closeEntry()
                     continue
