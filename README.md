@@ -43,6 +43,7 @@ APK debug akan dibuat di `app/build/outputs/apk/debug/app-debug.apk`.
 - Package: `com.zipbuddy.extractor`
 - `minSdk`: 26
 - `targetSdk`: 36
-- Ekstraksi ZIP ke penyimpanan aplikasi dan folder yang dipilih melalui Android Storage Access Framework.
-- Shizuku dipakai untuk mengecek koneksi/izin shell; aplikasi tidak mem-bypass pembatasan penyimpanan Android.
-- Buat cadangan sebelum mengekstrak arsip ke folder penting.
+- Ekstraksi ZIP langsung ke `/storage/emulated/0/Android/data/com.mobile.legends` tanpa memilih folder tujuan.
+- Shizuku harus aktif dan izin ZipBuddy harus diberikan. Aplikasi memakai Shizuku UserService (shell/root sesuai konfigurasi Shizuku) untuk menulis ke folder tujuan.
+- Pengguna tetap memilih file ZIP sumber.
+- Pastikan Mobile Legends terpasang dan folder tujuan benar. Buat cadangan sebelum mengekstrak arsip karena file dengan nama sama dapat tertimpa.
