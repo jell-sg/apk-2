@@ -1,49 +1,23 @@
-# ZipBuddy — Android ZIP Extractor
+# ZipBuddy – Auto Asset Extractor
 
-Proyek Android native berbasis Kotlin. GitHub Actions akan membangun APK secara otomatis ketika kode di-push ke branch `main`/`master`, saat Pull Request, atau ketika dijalankan manual.
+ZipBuddy scans a selected ZIP archive for entries whose path contains either:
 
-## Build APK lewat GitHub
+- `art_ui_audio_astcinpack`
+- `art_ui_audio`
 
-1. Upload seluruh isi folder `ZipBuddyAndroid` ke repository GitHub (file `.github/workflows/android-build.yml` wajib ikut ter-upload).
-2. Pastikan branch utama bernama `main` atau `master`.
-3. Buka tab **Actions** di repository.
-4. Pilih workflow **Build Android APK** lalu tekan **Run workflow**, atau lakukan push/commit.
-5. Tunggu job **build** selesai dengan status hijau.
-6. Buka hasil run tersebut, bagian **Artifacts**, lalu unduh `ZipBuddy-debug-apk`.
-7. Ekstrak ZIP artifact. APK ada di `app-debug.apk`.
+Only matching asset-pack entries are extracted. The matching pack directory is removed from the output path so its contents are placed directly into:
 
-### GitHub Release (opsional)
+`/storage/emulated/0/Android/data/com.mobile.legends/files/dragon2017/assets`
 
-Buat dan push tag versi, misalnya:
+## Usage
+1. Install and start Shizuku.
+2. Open ZipBuddy and grant its Shizuku permission.
+3. Tap **PILIH ZIP • SCAN & EKSTRAK OTOMATIS** and select the archive.
+4. ZipBuddy scans and extracts matching assets automatically. No destination-folder picker is shown.
 
-```bash
-git tag v1.0.0
-git push origin v1.0.0
-```
+Other ZIP contents are skipped. Unsafe archive paths are rejected, and extraction is limited to 2 GiB and 100,000 entries. Existing files with the same path are overwritten.
 
-Workflow akan membangun APK dan melampirkannya ke GitHub Release dengan tag tersebut.
+## Build
+Run `gradle --no-daemon assembleDebug` in the project root, or use the included GitHub Actions workflow.
 
-## Build lokal
-
-- JDK 17
-- Android SDK Platform 36
-- Gradle 8.11.1
-- Android Gradle Plugin 8.10.1
-
-Jalankan dari folder proyek:
-
-```bash
-gradle assembleDebug
-```
-
-APK debug akan dibuat di `app/build/outputs/apk/debug/app-debug.apk`.
-
-## Catatan aplikasi
-
-- Package: `com.zipbuddy.extractor`
-- `minSdk`: 26
-- `targetSdk`: 36
-- Ekstraksi ZIP langsung ke `/storage/emulated/0/Android/data/com.mobile.legends` tanpa memilih folder tujuan.
-- Shizuku harus aktif dan izin ZipBuddy harus diberikan. Aplikasi memakai Shizuku UserService (shell/root sesuai konfigurasi Shizuku) untuk menulis ke folder tujuan.
-- Pengguna tetap memilih file ZIP sumber.
-- Pastikan Mobile Legends terpasang dan folder tujuan benar. Buat cadangan sebelum mengekstrak arsip karena file dengan nama sama dapat tertimpa.
+Note: This source package has not been built in this environment. Android access to `Android/data` requires Shizuku to be active and authorized, and may vary by Android version/device. Back up the game assets before replacing files.
