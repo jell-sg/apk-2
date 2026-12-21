@@ -42,6 +42,7 @@ import android.view.HapticFeedbackConstants
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
 import android.widget.*
+import androidx.documentfile.provider.DocumentFile
 import android.text.Editable
 import android.text.TextWatcher
 import org.json.JSONArray
@@ -88,6 +89,11 @@ class MainActivity : Activity() {
     private var catalogViewMode = "Semua skin"
     private var saveSkinListContainer: LinearLayout? = null
     private var saveSkinZipInfoText: TextView? = null
+    private var downloadZipListContainer: LinearLayout? = null
+    private var downloadScanStatusText: TextView? = null
+    private var downloadAccessButton: Button? = null
+    private var selectedDownloadZipUri: Uri? = null
+    private data class DownloadZipItem(val uri: Uri, val name: String, val size: Long, val modified: Long, val parent: String)
     private var selectedSaveSkinUri: Uri? = null
     private var saveSkinButton: Button? = null
     private lateinit var saveSkinNameInput: EditText
@@ -101,6 +107,7 @@ class MainActivity : Activity() {
     private val catalogCategories = listOf("Semua kategori", "Collector", "Starlight", "Luckybox", "Legend", "Epic", "Kolaborasi", "Lainnya", "Skin tersimpan")
     private val pickZip = 10
     private val pickSaveSkinZip = 11
+    private val pickDownloadFolder = 12
     private val permissionRequest = 200
     private val notificationRequest = 301
     private val destination = "/storage/emulated/0/Android/data/com.mobile.legends/files/dragon2017/assets"
@@ -989,7 +996,7 @@ class MainActivity : Activity() {
 
     private fun createSaveSkinPage(): View {
         val content = pageContent()
-        addPageHeader(content, "PERSONAL SKIN LIBRARY", "Simpan Skin", "Pilih file ZIP, beri nama skin, lalu simpan ke katalog pribadimu.")
+        addPageHeader(content, "PERSONAL SKIN LIBRARY", "Simpan Skin", "Pindai ZIP dari folder Download, pilih file, beri nama, lalu simpan ke katalog pribadimu.")
 
         val infoCard = card()
         infoCard.addView(sectionTitle("LOCAL ZIP STORAGE"))
@@ -1021,7 +1028,30 @@ class MainActivity : Activity() {
         form.addView(sectionTitle("02  •  PILIH FILE ZIP").apply { setPadding(0, dp(15), 0, dp(5)) })
         saveSkinZipInfoText = label("Belum ada file ZIP dipilih.", 11f, Color.rgb(164, 177, 207), false).apply { setPadding(0, dp(4), 0, dp(10)) }
         form.addView(saveSkinZipInfoText)
-        form.addView(makeSecondaryButton("▣  PILIH FILE ZIP") { chooseSaveSkinZip() }, params())
+
+        val downloadScanCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = rounded(Color.rgb(16, 27, 47), 14).apply { setStroke(dp(1), Color.rgb(58, 76, 111)) }
+        }
+        downloadScanCard.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(sectionTitle("ZIP DI FOLDER DOWNLOAD"), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(label("AUTO SCAN", 8f, Color.rgb(169, 145, 255), true))
+        })
+        downloadScanStatusText = label("Memeriksa akses folder Download…", 10f, Color.rgb(164, 180, 211), false).apply { setPadding(0, dp(7), 0, dp(8)) }
+        downloadScanCard.addView(downloadScanStatusText)
+        downloadAccessButton = makeSecondaryButton("IZINKAN AKSES FOLDER DOWNLOAD") { chooseDownloadFolder() }
+        downloadScanCard.addView(downloadAccessButton, params())
+        val downloadActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        downloadActions.addView(catalogMiniButton("SCAN ULANG", false) { scanDownloadZipFiles() }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(4); topMargin = dp(7) })
+        downloadActions.addView(catalogMiniButton("PILIH MANUAL", false) { chooseSaveSkinZip() }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginStart = dp(4); topMargin = dp(7) })
+        downloadScanCard.addView(downloadActions)
+        downloadZipListContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        downloadScanCard.addView(downloadZipListContainer, params(top = 8))
+        form.addView(downloadScanCard, params(top = 8))
+
         saveSkinButton = primaryButton("SIMPAN SKIN KE KATALOG") { saveSelectedSkinZip() }.apply { isEnabled = false; alpha = 0.55f }
         form.addView(saveSkinButton, params(top = 10))
         content.addView(form, params(top = 12))
@@ -1136,6 +1166,136 @@ class MainActivity : Activity() {
             } catch (_: Exception) { null }
         }
         return catalogSkins + personal
+    }
+
+    /**
+     * Android membatasi pemindaian folder Download milik pengguna.
+     * Pengguna memberi izin satu kali melalui Storage Access Framework;
+     * izin tree disimpan sehingga ZIP bisa dipindai otomatis pada pembukaan berikutnya.
+     */
+    private fun chooseDownloadFolder() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            addFlags(Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
+        }
+        startActivityForResult(intent, pickDownloadFolder)
+    }
+
+    private fun scanDownloadZipFiles() {
+        val list = downloadZipListContainer ?: return
+        val savedTree = prefs.getString("download_folder_tree_uri", null)
+        if (savedTree.isNullOrBlank()) {
+            downloadScanStatusText?.text = "Izinkan akses folder Download satu kali. Setelah itu file ZIP akan dipindai otomatis setiap membuka halaman ini."
+            downloadAccessButton?.visibility = View.VISIBLE
+            downloadAccessButton?.text = "IZINKAN AKSES FOLDER DOWNLOAD"
+            list.removeAllViews()
+            list.addView(label("Belum ada akses folder Download.", 10f, Color.rgb(145, 160, 190), false).apply { setPadding(0, dp(5), 0, dp(4)) })
+            return
+        }
+
+        val treeUri = Uri.parse(savedTree)
+        downloadScanStatusText?.text = "Sedang memindai file ZIP di Download dan subfolder…"
+        downloadAccessButton?.visibility = View.VISIBLE
+        downloadAccessButton?.text = "GANTI FOLDER"
+        list.removeAllViews()
+        list.addView(label("Memindai arsip ZIP…", 10f, Color.rgb(164, 180, 211), false))
+
+        Thread {
+            val found = mutableListOf<DownloadZipItem>()
+            var scanError: String? = null
+            try {
+                val root = DocumentFile.fromTreeUri(this, treeUri)
+                    ?: throw IllegalStateException("Folder Download tidak dapat dibuka. Izinkan ulang foldernya.")
+                if (!root.canRead()) throw SecurityException("Akses baca folder Download sudah tidak tersedia. Izinkan ulang foldernya.")
+                val visited = HashSet<String>()
+
+                fun walk(folder: DocumentFile, depth: Int) {
+                    if (depth > 4 || found.size >= 500) return
+                    val key = folder.uri.toString()
+                    if (!visited.add(key)) return
+                    val children = try { folder.listFiles() } catch (_: Exception) { emptyArray() }
+                    for (child in children) {
+                        if (found.size >= 500) break
+                        val name = child.name ?: continue
+                        if (child.isDirectory) {
+                            walk(child, depth + 1)
+                        } else if (child.isFile && name.lowercase(Locale.ROOT).endsWith(".zip")) {
+                            found.add(DownloadZipItem(
+                                uri = child.uri,
+                                name = name,
+                                size = child.length(),
+                                modified = child.lastModified(),
+                                parent = folder.name ?: "Download"
+                            ))
+                        }
+                    }
+                }
+                walk(root, 0)
+                found.sortByDescending { it.modified }
+            } catch (error: Exception) {
+                scanError = error.message ?: "Gagal memindai folder Download"
+            }
+
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                list.removeAllViews()
+                if (scanError != null) {
+                    downloadScanStatusText?.text = "Pemindaian gagal. Periksa izin folder Download."
+                    list.addView(label(scanError!!, 10f, Color.rgb(255, 153, 153), false).apply { setPadding(0, dp(5), 0, dp(5)) })
+                    val reset = catalogMiniButton("IZINKAN ULANG FOLDER DOWNLOAD", false) { chooseDownloadFolder() }
+                    list.addView(reset, params(top = 6))
+                    return@runOnUiThread
+                }
+                downloadScanStatusText?.text = "${found.size} file ZIP ditemukan • pemindaian sampai 4 tingkat folder"
+                if (found.isEmpty()) {
+                    list.addView(label("Belum ada file .zip di folder ini. Simpan ZIP ke Download lalu tekan SCAN ULANG.", 10f, Color.rgb(153, 166, 196), false).apply { setPadding(0, dp(6), 0, dp(4)) })
+                    return@runOnUiThread
+                }
+                found.forEach { item ->
+                    val row = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(11), dp(10), dp(11), dp(10))
+                        background = rounded(Color.rgb(23, 34, 57), 12).apply { setStroke(dp(1), Color.rgb(54, 70, 101)) }
+                    }
+                    row.addView(label("▣  ${item.name}", 11f, Color.WHITE, true))
+                    val detail = buildString {
+                        append(if (item.size > 0L) formatBytes(item.size) else "Ukuran tidak diketahui")
+                        if (item.parent.isNotBlank()) append(" • ${item.parent}")
+                        if (item.modified > 0L) append(" • ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(item.modified))}")
+                    }
+                    row.addView(label(detail, 9f, Color.rgb(151, 169, 201), false).apply { setPadding(0, dp(4), 0, dp(7)) })
+                    row.addView(catalogMiniButton(
+                        if (selectedDownloadZipUri == item.uri) "✓  ZIP TERPILIH" else "PILIH ZIP INI",
+                        selectedDownloadZipUri == item.uri
+                    ) { selectDownloadZip(item) })
+                    list.addView(row, params(top = 7))
+                }
+                if (found.size >= 500) {
+                    list.addView(label("Daftar dibatasi 500 ZIP. Gunakan subfolder terpisah bila file lebih banyak.", 9f, Color.rgb(255, 190, 120), false).apply { setPadding(0, dp(7), 0, 0) })
+                }
+            }
+        }.start()
+    }
+
+    private fun selectDownloadZip(item: DownloadZipItem) {
+        selectedDownloadZipUri = item.uri
+        selectedSaveSkinUri = item.uri
+        val displaySize = if (item.size > 0L) " • ${formatBytes(item.size)}" else ""
+        saveSkinZipInfoText?.text = "ZIP dipilih dari Download: ${item.name}$displaySize"
+        if (saveSkinNameInput.text.isNullOrBlank()) {
+            saveSkinNameInput.setText(item.name.removeSuffix(".zip").removeSuffix(".ZIP"))
+            saveSkinNameInput.setSelection(saveSkinNameInput.text?.length ?: 0)
+        }
+        saveSkinButton?.isEnabled = true
+        saveSkinButton?.alpha = 1f
+        renderDownloadZipRowsSelection(item.uri)
+        Toast.makeText(this, "${item.name} dipilih. Isi detail skin lalu simpan.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun renderDownloadZipRowsSelection(selectedUri: Uri) {
+        // Render ulang daftar setelah pemilihan agar tombol terpilih tampil konsisten.
+        scanDownloadZipFiles()
     }
 
     private fun chooseSaveSkinZip() {
@@ -1784,6 +1944,7 @@ class MainActivity : Activity() {
         }
         updateNavigationSelection()
         if (index == 0) startHomeLogoAnimations() else stopHomeLogoAnimations()
+        if (index == 2) scanDownloadZipFiles()
     }
 
     private fun updateNavigationSelection() {
@@ -2384,7 +2545,23 @@ class MainActivity : Activity() {
     @Deprecated("Legacy result callback for broad Android compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == pickSaveSkinZip && resultCode == RESULT_OK && data?.data != null) {
+        if (requestCode == pickDownloadFolder && resultCode == RESULT_OK && data?.data != null) {
+            val tree = data.data!!
+            try {
+                val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                if ((flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0) {
+                    throw SecurityException("Pemilih folder tidak memberikan izin baca yang diperlukan.")
+                }
+                contentResolver.takePersistableUriPermission(tree, flags)
+                prefs.edit().putString("download_folder_tree_uri", tree.toString()).apply()
+                selectedDownloadZipUri = null
+                scanDownloadZipFiles()
+                Toast.makeText(this, "Folder tersambung. ZIP akan dipindai otomatis.", Toast.LENGTH_LONG).show()
+            } catch (error: Exception) {
+                downloadScanStatusText?.text = "Izin folder gagal disimpan: ${error.message ?: "akses ditolak"}"
+                Toast.makeText(this, "Tidak bisa menyimpan izin folder. Coba pilih folder Download lagi.", Toast.LENGTH_LONG).show()
+            }
+        } else if (requestCode == pickSaveSkinZip && resultCode == RESULT_OK && data?.data != null) {
             selectedSaveSkinUri = data.data
             try { contentResolver.takePersistableUriPermission(data.data!!, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
             val name = queryDisplayName(data.data!!) ?: data.data!!.lastPathSegment ?: "File ZIP"

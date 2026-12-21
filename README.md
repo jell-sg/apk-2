@@ -1,4 +1,4 @@
-# Ryuza Official Script v2.1.0 — Native Catalog & Save Skin Edition
+# Ryuza Official Script v2.1.1 — Auto Download ZIP Scanner
 
 Aplikasi Android untuk memindai dan mengekstrak folder asset dari ZIP ke lokasi Mobile Legends melalui Shizuku.
 
@@ -31,7 +31,8 @@ Seluruh katalog dan dialog interaktif berjalan sebagai komponen Android Kotlin; 
 - ZIP Validator, Folder Preview, Safe Replace, Storage Checker, dan Live Progress.
 - Riwayat ekstraksi, error report, notifikasi, dan haptic feedback.
 - Ikon aplikasi dan maskot Ryuza.
-- Simpan Skin: salin ZIP yang dipilih ke penyimpanan privat aplikasi, validasi direktori ZIP, simpan metadata lokal, dan tampilkan entri tersebut di katalog. ZIP tersimpan dapat dipilih ulang untuk scan/ekstraksi.
+- Simpan Skin: otomatis memindai file ZIP pada folder Download dan subfolder hingga 4 tingkat setelah izin folder diberikan sekali melalui Android Storage Access Framework; pengguna dapat memilih ZIP langsung dari daftar, lalu salin ke penyimpanan privat aplikasi, validasi direktori ZIP, simpan metadata lokal, dan tampilkan entri tersebut di katalog. ZIP tersimpan dapat dipilih ulang untuk scan/ekstraksi.
+- Pemindaian dibatasi 500 file ZIP per proses. Tombol Scan Ulang tersedia untuk memperbarui daftar setelah file ZIP baru diunduh. Pemilihan ZIP manual tetap tersedia untuk lokasi lain.
 - Katalog pribadi: nama skin, kategori, cover URL opsional, ukuran arsip, folder asset yang terdeteksi, tombol scan & ekstrak, favorit, bagikan, dan hapus.
 - Bottom navigation tujuh tab dengan horizontal scroll pada layar sempit.
 
@@ -82,3 +83,18 @@ This remains a no-Cloud-Functions Firebase Auth + Realtime Database design. It h
 - Saved ZIPs are visible in the native Catalog and can be re-opened in Scanner later. Removing an entry deletes its private ZIP after a confirmation prompt.
 - Saved ZIPs are app-private and are removed when the app is uninstalled or its app data is cleared. Export/copy-out is not currently included.
 - Cover image URLs are optional and are fetched only for catalog display; the ZIP itself remains local.
+
+
+## v2.1.1 — Auto Scan ZIP di Download
+1. Buka tab **Simpan Skin**.
+2. Pertama kali, tekan **Izinkan Akses Folder Download** dan pilih folder `Download` melalui pemilih folder Android.
+3. Setelah izin disimpan, APK otomatis memindai file `.zip` pada folder tersebut dan subfoldernya setiap kali tab dibuka.
+4. Tekan **Pilih ZIP Ini**, isi kategori/cover bila perlu, lalu tekan **Simpan Skin ke Katalog**.
+5. Tombol **Pilih Manual** tetap tersedia untuk file di lokasi lain.
+
+Akses folder menggunakan Storage Access Framework (izin satu kali); aplikasi tidak meminta akses seluruh penyimpanan. Pemindaian dibatasi maksimal 500 file ZIP dan kedalaman 4 tingkat subfolder.
+
+
+## Auto Scan ZIP in Downloads (v2.1.1)
+
+Android membatasi akses aplikasi ke folder Download milik pengguna. Pada pemakaian pertama, buka tab **Simpan Skin**, tekan **Izinkan Akses Folder Download**, lalu pilih folder `Download` di pemilih folder Android. Izin baca tree disimpan secara persisten. Setelah itu daftar ZIP dipindai otomatis saat tab Simpan Skin dibuka, termasuk subfolder hingga 4 tingkat. Tekan **Pilih ZIP Ini** untuk memasukkan file ke form Simpan Skin. Gunakan **Scan Ulang** setelah mengunduh arsip baru, atau **Pilih Manual** untuk file di lokasi lain. Aplikasi tidak meminta akses seluruh penyimpanan.
