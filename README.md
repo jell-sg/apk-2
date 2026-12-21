@@ -56,3 +56,17 @@ The website's separate Firebase statistics listener was not copied into the APK.
 - External file links, YouTube, WhatsApp, Saweria, Play Store and SFile links open through Android intents.
 - The paid-link option shows the QRIS image bundled in the APK and prepares a WhatsApp message for payment proof.
 - Catalog favorite/history/selection values are saved in app SharedPreferences.
+
+
+## Serial-key hardening (v2.0.1)
+
+- Realtime Database user reads are granted only while the licence record is active and `expiresAtMs` is later than Firebase's server-side `now` timestamp. Admin reads/writes remain available through the existing `/admins/{uid}` flag.
+- Licence serial and Firebase refresh-token material cached on-device is encrypted with AES/GCM using an Android Keystore key. Existing plaintext preferences migrate to encrypted storage on first successful read.
+- Expiration is cross-checked against the HTTP `Date` supplied by Firebase infrastructure rather than trusting the device clock alone.
+- Automatic online revalidation runs every 60 seconds; network/authorization failures fail closed and return to the activation screen.
+- The admin page now requires new keys to be at least 20 characters with letters, digits, and varied characters. Existing keys remain accepted by the APK for compatibility.
+- Publish the updated `database.rules.json` in Firebase Console → Realtime Database → Rules before distributing this build.
+
+### Important security limitation
+
+This remains a no-Cloud-Functions Firebase Auth + Realtime Database design. It hardens the unmodified APK and prevents users from reading expired/revoked licence records through Firebase Rules. It cannot make a locally installed APK impossible to patch: the serial-to-Firebase-Auth credential derivation is present in the client, and the extractor runs locally through Shizuku. A modified APK can skip a local gate. Strong anti-tamper enforcement requires a trusted server-side validator (for example Cloud Functions/Cloud Run) and, for app attestation, Firebase App Check with Play Integrity. Do not describe this as unbreakable DRM.

@@ -85,3 +85,10 @@ The serial itself is not stored in the database. The APK and admin page derive t
 - Someone who has a valid serial can share it with others; this simple version does not bind the key to one device.
 - Firebase Authentication accounts created for keys cannot be removed by the client-side admin page. Deleting/revoking the Realtime Database license record is enough to block the unmodified APK.
 - Never set `.read: true` or `.write: true` on the database root. Do not place an Admin SDK service-account key in the APK or HTML page.
+
+
+## v2.0.1 security update
+
+Publish the latest `database.rules.json`. Normal licence accounts can read their own record only when `active === true` and `expiresAtMs > now` (Firebase server time). Admins retain access to the full `/licenses` node. Newly-created keys in the admin page must be at least 20 characters and contain a mix of letters and digits. The APK encrypts cached serial/refresh-token values with Android Keystore and checks expiry against Firebase response time.
+
+This no-Functions approach is only a hardening layer, not absolute anti-tamper protection. A patched local APK can skip an in-app gate; true enforcement needs a trusted server-side validator and attestation such as App Check/Play Integrity.

@@ -11,8 +11,27 @@
     "licenses": {
       ".read": "auth != null && root.child('admins').child(auth.uid).val() === true",
       "$uid": {
-        ".read": "auth != null && (auth.uid === $uid || root.child('admins').child(auth.uid).val() === true)",
-        ".write": "auth != null && root.child('admins').child(auth.uid).val() === true"
+        ".read": "auth != null && ((auth.uid === $uid && data.child('active').val() === true && data.child('expiresAtMs').isNumber() && data.child('expiresAtMs').val() > now) || root.child('admins').child(auth.uid).val() === true)",
+        ".write": "auth != null && root.child('admins').child(auth.uid).val() === true",
+        ".validate": "newData.hasChildren(['active', 'expiresAtMs', 'keyLast4', 'createdAtMs', 'updatedAtMs'])",
+        "active": {
+          ".validate": "newData.isBoolean()"
+        },
+        "expiresAtMs": {
+          ".validate": "newData.isNumber() && newData.val() > 0"
+        },
+        "keyLast4": {
+          ".validate": "newData.isString() && newData.val().length <= 4"
+        },
+        "createdAtMs": {
+          ".validate": "newData.isNumber() && newData.val() > 0"
+        },
+        "updatedAtMs": {
+          ".validate": "newData.isNumber() && newData.val() > 0"
+        },
+        "label": {
+          ".validate": "newData.isString() && newData.val().length <= 80"
+        }
       }
     }
   }

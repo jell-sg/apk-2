@@ -20,11 +20,14 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.graphics.BitmapFactory
 import android.graphics.Bitmap
 import android.util.LruCache
+import android.util.Base64
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -46,6 +49,11 @@ import org.json.JSONObject
 import rikka.shizuku.Shizuku
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -78,16 +86,18 @@ class MainActivity : Activity() {
     private val firebaseApiKey = "AIzaSyBI4w2wOR94NQG3uuPbJzRIaomxKJP1ts8"
     private val firebaseDatabaseUrl = "https://skinml-8871f.firebaseio.com"
     private val licensePrefs by lazy { getSharedPreferences("ryuza_license", MODE_PRIVATE) }
+    private val licenseKeyAlias = "ryuza_license_storage_v1"
+    @Volatile private var lastFirebaseServerDateMs = 0L
     @Volatile private var licenseVerified = false
     @Volatile private var licenseCheckInProgress = false
     private var lastLicenseCheckAt = 0L
     private val periodicLicenseCheck = object : Runnable {
         override fun run() {
             if (licenseVerified && !licenseCheckInProgress) {
-                val saved = licensePrefs.getString("serial", "").orEmpty()
+                val saved = readLicenseSecret("serial").orEmpty()
                 if (saved.isNotBlank()) verifySerialKey(saved, automatic = true)
             }
-            if (licenseVerified) mainHandler.postDelayed(this, 120_000L)
+            if (licenseVerified) mainHandler.postDelayed(this, 60_000L)
         }
     }
     private var licenseInput: EditText? = null
@@ -167,7 +177,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Shizuku.addRequestPermissionResultListener(permissionListener)
-        val savedSerial = licensePrefs.getString("serial", "").orEmpty()
+        val savedSerial = readLicenseSecret("serial").orEmpty()
         showLicenseGate(savedSerial)
         if (savedSerial.isNotBlank()) {
             updateLicenseStatus("Memverifikasi serial key ke server…", false)
@@ -191,9 +201,9 @@ class MainActivity : Activity() {
         super.onResume()
         applyImmersiveMode()
         if (::pageHost.isInitialized && selectedPage == 0) startHomeLogoAnimations()
-        val savedSerial = licensePrefs.getString("serial", "").orEmpty()
+        val savedSerial = readLicenseSecret("serial").orEmpty()
         if (licenseVerified && savedSerial.isNotBlank() && !licenseCheckInProgress &&
-            SystemClock.elapsedRealtime() - lastLicenseCheckAt > 120_000L) {
+            SystemClock.elapsedRealtime() - lastLicenseCheckAt > 60_000L) {
             verifySerialKey(savedSerial, automatic = true)
         }
     }
@@ -341,16 +351,16 @@ class MainActivity : Activity() {
                 if (record.length() == 0) throw IllegalStateException("LICENSE_NOT_FOUND")
                 if (!record.optBoolean("active", false)) throw IllegalStateException("LICENSE_REVOKED")
                 val expiresAt = record.optLong("expiresAtMs", 0L)
-                if (expiresAt <= 0L || System.currentTimeMillis() >= expiresAt) {
-                    throw IllegalStateException("LICENSE_EXPIRED")
-                }
-                licensePrefs.edit()
-                    .putString("serial", serial)
-                    .putString("simple_auth_refresh_token", tokenAndUid.third)
-                    .putString("simple_auth_serial", serial)
-                    .putString("simple_auth_uid", uid)
-                    .putLong("expiresAtMs", expiresAt)
-                    .apply()
+                val serverNow = lastFirebaseServerDateMs
+                if (expiresAt <= 0L) throw IllegalStateException("LICENSE_EXPIRED")
+                if (serverNow <= 0L) throw IllegalStateException("SERVER_TIME_UNAVAILABLE")
+                if (serverNow >= expiresAt) throw IllegalStateException("LICENSE_EXPIRED")
+                // Keep licence material encrypted with a non-exportable Android Keystore key.
+                writeLicenseSecret("serial", serial)
+                writeLicenseSecret("simple_auth_refresh_token", tokenAndUid.third)
+                writeLicenseSecret("simple_auth_serial", serial)
+                writeLicenseSecret("simple_auth_uid", uid)
+                licensePrefs.edit().remove("expiresAtMs").apply()
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     licenseCheckInProgress = false
@@ -359,7 +369,7 @@ class MainActivity : Activity() {
                     setLicenseBusy(false)
                     if (!appWasAlreadyOpen) openLicensedApp()
                     mainHandler.removeCallbacks(periodicLicenseCheck)
-                    mainHandler.postDelayed(periodicLicenseCheck, 120_000L)
+                    mainHandler.postDelayed(periodicLicenseCheck, 60_000L)
                 }
             } catch (error: Exception) {
                 runOnUiThread {
@@ -377,6 +387,78 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    /**
+     * Encrypts cached licence data with an AES/GCM key generated inside Android Keystore.
+     * Legacy plaintext values are migrated on first read and removed from preferences.
+     */
+    private fun licenseStorageKey(): SecretKey {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val existing = keyStore.getKey(licenseKeyAlias, null) as? SecretKey
+        if (existing != null) return existing
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        val spec = KeyGenParameterSpec.Builder(
+            licenseKeyAlias,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setRandomizedEncryptionRequired(true)
+            .build()
+        generator.init(spec)
+        return generator.generateKey()
+    }
+
+    private fun encryptLicenseValue(value: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, licenseStorageKey())
+        val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+        val packed = cipher.iv + encrypted
+        return Base64.encodeToString(packed, Base64.NO_WRAP)
+    }
+
+    private fun decryptLicenseValue(encoded: String): String {
+        val packed = Base64.decode(encoded, Base64.NO_WRAP)
+        if (packed.size <= 12) throw IllegalStateException("LICENSE_STORAGE_INVALID")
+        val iv = packed.copyOfRange(0, 12)
+        val ciphertext = packed.copyOfRange(12, packed.size)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, licenseStorageKey(), GCMParameterSpec(128, iv))
+        return String(cipher.doFinal(ciphertext), Charsets.UTF_8)
+    }
+
+    private fun readLicenseSecret(key: String): String? {
+        val encryptedName = "enc_$key"
+        val encrypted = licensePrefs.getString(encryptedName, null)
+        if (!encrypted.isNullOrBlank()) {
+            return try {
+                decryptLicenseValue(encrypted)
+            } catch (_: Exception) {
+                // Keystore key may have been invalidated (e.g. after device security reset): fail closed.
+                licensePrefs.edit().remove(encryptedName).remove(key).apply()
+                null
+            }
+        }
+        val legacy = licensePrefs.getString(key, null)
+        if (!legacy.isNullOrBlank()) {
+            try {
+                writeLicenseSecret(key, legacy)
+                licensePrefs.edit().remove(key).apply()
+            } catch (_: Exception) {
+                licensePrefs.edit().remove(key).apply()
+                return null
+            }
+        }
+        return legacy
+    }
+
+    private fun writeLicenseSecret(key: String, value: String) {
+        val encrypted = encryptLicenseValue(value)
+        licensePrefs.edit().putString("enc_$key", encrypted).remove(key).apply()
+    }
+
+    private fun removeLicenseSecret(key: String) {
+        licensePrefs.edit().remove(key).remove("enc_$key").apply()
+    }
+
     /** Derives a Firebase Auth account from the manually chosen serial key. */
     private fun deriveLicenseCredentials(serial: String): Pair<String, String> {
         if (serial.length < 10 || serial.length > 64 || !serial.matches(Regex("[A-Z0-9_-]+"))) {
@@ -392,17 +474,17 @@ class MainActivity : Activity() {
     }
 
     private fun getLicenseAuth(serial: String, email: String, password: String): Triple<String, String, String> {
-        val storedSerial = licensePrefs.getString("simple_auth_serial", null)
-        val savedRefresh = licensePrefs.getString("simple_auth_refresh_token", null)
+        val storedSerial = readLicenseSecret("simple_auth_serial")
+        val savedRefresh = readLicenseSecret("simple_auth_refresh_token")
         if (storedSerial == serial && !savedRefresh.isNullOrBlank()) {
             try {
                 val refreshed = firebaseRefreshToken(savedRefresh)
                 val newIdToken = refreshed.optString("id_token")
                 val newRefresh = refreshed.optString("refresh_token", savedRefresh)
-                val uid = licensePrefs.getString("simple_auth_uid", null).orEmpty()
+                val uid = readLicenseSecret("simple_auth_uid").orEmpty()
                 if (newIdToken.isNotBlank() && uid.isNotBlank()) return Triple(newIdToken, uid, newRefresh)
             } catch (_: Exception) {
-                licensePrefs.edit().remove("simple_auth_refresh_token").apply()
+                removeLicenseSecret("simple_auth_refresh_token")
             }
         }
         val signedIn = firebasePost(
@@ -431,6 +513,8 @@ class MainActivity : Activity() {
                 setRequestProperty("Accept", "application/json")
             }
             val status = connection.responseCode
+            // The Date header is supplied by Firebase infrastructure, not by the handset clock.
+            lastFirebaseServerDateMs = connection.date
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty().trim()
             if (status !in 200..299) {
@@ -452,7 +536,8 @@ class MainActivity : Activity() {
             value.contains("LICENSE_REVOKED", true) -> "Serial key telah dinonaktifkan oleh admin."
             value.contains("NETWORK", true) || value.contains("Unable to resolve", true) || value.contains("UnknownHost", true) || value.contains("SocketTimeout", true) || value.contains("timed out", true) || value.contains("Failed to connect", true) -> "Tidak dapat terhubung ke Firebase. Periksa internet lalu coba lagi."
             value.contains("FORMAT_INVALID", true) -> "Format key minimal 10 karakter dan hanya boleh berisi huruf, angka, tanda - atau _."
-            value.contains("PERMISSION_DENIED", true) || value.contains("permission denied", true) -> "Firebase menolak akses. Periksa Realtime Database Rules dan akun admin."
+            value.contains("SERVER_TIME_UNAVAILABLE", true) -> "Waktu server Firebase tidak tersedia. Periksa koneksi lalu coba lagi."
+            value.contains("PERMISSION_DENIED", true) || value.contains("permission denied", true) -> "Serial key tidak aktif/kedaluwarsa atau akses ditolak oleh Firebase. Periksa status key di admin."
             value.isBlank() -> "Verifikasi gagal. Periksa serial key dan koneksi internet."
             else -> value.take(180)
         }
