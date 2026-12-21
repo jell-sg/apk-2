@@ -9,8 +9,6 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.util.Locale
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
 
@@ -226,6 +224,7 @@ class ExtractUserService : IExtractService.Stub() {
         if (!root.isDirectory) throw IOException("Tujuan assets bukan direktori.")
 
         var totalFiles = 0
+        var totalBytes = 0L
         zipStream(countZipFd).use { zip ->
             var entries = 0
             while (true) {
@@ -233,8 +232,12 @@ class ExtractUserService : IExtractService.Stub() {
                 entries++
                 if (entries > maxEntries) throw IOException("ZIP berisi terlalu banyak item.")
                 val match = matchPath(entry.name, entry.isDirectory)
-                if (!entry.isDirectory && match != null && match.category in selected && match.relativeParts.isNotEmpty()) totalFiles++
-                drainEntry(zip)
+                val size = drainEntry(zip)
+                if (!entry.isDirectory && match != null && match.category in selected && match.relativeParts.isNotEmpty()) {
+                    totalFiles++
+                    totalBytes += size
+                    if (totalBytes > maxBytes) throw IOException("Ukuran asset ZIP melebihi batas 2 GB.")
+                }
                 zip.closeEntry()
             }
         }
@@ -243,7 +246,8 @@ class ExtractUserService : IExtractService.Stub() {
         var extracted = 0
         var skipped = 0
         var processed = 0
-        var bytesWritten = 0L
+        // Counts uncompressed bytes consumed from selected entries, including files skipped by Safe Replace.
+        var bytesProcessed = 0L
         var lastProgressAt = 0L
         var lastProgressBytes = 0L
         zipStream(extractZipFd).use { zip ->
@@ -261,10 +265,12 @@ class ExtractUserService : IExtractService.Stub() {
                 if (outFile.exists()) {
                     if (outFile.isDirectory) throw IOException("Konflik: tujuan file merupakan folder (${match.relativeParts.last()}).")
                     if (!overwriteExisting) {
+                        val skippedBytes = drainEntry(zip)
+                        bytesProcessed += skippedBytes
                         skipped++
                         processed++
+                        try { callback.onProgress(processed, totalFiles, bytesProcessed, totalBytes) } catch (_: RemoteException) { }
                         zip.closeEntry()
-                        try { callback.onProgress(processed, totalFiles, bytesWritten, 0L) } catch (_: RemoteException) { }
                         continue
                     }
                 }
@@ -275,22 +281,22 @@ class ExtractUserService : IExtractService.Stub() {
                         val read = zip.read(buffer)
                         if (read < 0) break
                         if (read == 0) continue
-                        bytesWritten += read
-                        if (bytesWritten > maxBytes) throw IOException("Ukuran hasil ekstrak melebihi batas 2 GB.")
+                        bytesProcessed += read
+                        if (bytesProcessed > maxBytes) throw IOException("Ukuran hasil ekstrak melebihi batas 2 GB.")
                         output.write(buffer, 0, read)
                         val now = SystemClock.elapsedRealtime()
-                        if (bytesWritten - lastProgressBytes >= 512L * 1024L || now - lastProgressAt >= 200L) {
-                            try { callback.onProgress(processed + 1, totalFiles, bytesWritten, 0L) } catch (_: RemoteException) { }
+                        if (bytesProcessed - lastProgressBytes >= 512L * 1024L || now - lastProgressAt >= 200L) {
+                            try { callback.onProgress(processed + 1, totalFiles, bytesProcessed, totalBytes) } catch (_: RemoteException) { }
                             lastProgressAt = now
-                            lastProgressBytes = bytesWritten
+                            lastProgressBytes = bytesProcessed
                         }
                     }
                 }
                 extracted++
                 processed++
-                try { callback.onProgress(processed, totalFiles, bytesWritten, 0L) } catch (_: RemoteException) { }
+                try { callback.onProgress(processed, totalFiles, bytesProcessed, totalBytes) } catch (_: RemoteException) { }
                 lastProgressAt = SystemClock.elapsedRealtime()
-                lastProgressBytes = bytesWritten
+                lastProgressBytes = bytesProcessed
                 zip.closeEntry()
             }
         }
@@ -298,155 +304,6 @@ class ExtractUserService : IExtractService.Stub() {
         return "Selesai: $extracted file diekstrak, $skipped dilewati ke ${root.path}."
     }
 
-
-    private fun canonicalDirectory(path: String): File = File(path).canonicalFile
-
-    private fun ensureInside(parent: File, child: File) {
-        val prefix = parent.path.trimEnd(File.separatorChar) + File.separator
-        if (!child.path.startsWith(prefix)) throw IOException("Lokasi backup tidak valid.")
-    }
-
-    private data class TreeStats(var files: Int = 0, var bytes: Long = 0L)
-
-    private fun walkFiles(root: File, current: File = root, visitor: (File, String) -> Unit): TreeStats {
-        val stats = TreeStats()
-        val stack = ArrayDeque<File>()
-        stack.add(current)
-        while (stack.isNotEmpty()) {
-            val dir = stack.removeLast()
-            val children = dir.listFiles() ?: throw IOException("Tidak dapat membaca folder ${dir.path}.")
-            for (child in children) {
-                val canonical = child.canonicalFile
-                ensureInside(root, canonical)
-                if (canonical.isDirectory) {
-                    stack.add(canonical)
-                } else if (canonical.isFile) {
-                    stats.files++
-                    stats.bytes += canonical.length()
-                    if (stats.files > maxEntries) throw IOException("Folder berisi terlalu banyak file.")
-                    if (stats.bytes > 16L * 1024L * 1024L * 1024L) throw IOException("Ukuran folder melebihi batas backup 16 GB.")
-                    visitor(canonical, root.toPath().relativize(canonical.toPath()).toString().replace('\\', '/'))
-                }
-            }
-        }
-        return stats
-    }
-
-    private fun copyFile(source: File, target: File) {
-        target.parentFile?.let { if (!it.exists() && !it.mkdirs()) throw IOException("Gagal membuat folder ${it.path}.") }
-        source.inputStream().buffered().use { input ->
-            target.outputStream().buffered().use { output -> input.copyTo(output, 64 * 1024) }
-        }
-    }
-
-    private fun makeBackupSession(root: File, backupRoot: File, prefix: String = "backup"): Pair<File, TreeStats> {
-        if (!root.exists() || !root.isDirectory) throw IOException("Folder assets belum tersedia untuk dicadangkan.")
-        val backupBase = backupRoot.canonicalFile
-        if (!backupBase.exists() && !backupBase.mkdirs()) throw IOException("Tidak dapat membuat folder backup.")
-        val measured = walkFiles(root) { _, _ -> }
-        if (measured.files == 0) throw IOException("Folder assets kosong. Tidak ada file untuk dicadangkan.")
-        val available = availableSpace(backupBase)
-        if (available > 0L && measured.bytes > available) {
-            throw IOException("Ruang backup tidak mencukupi. Butuh ${measured.bytes} byte, tersedia ${available} byte.")
-        }
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
-        val session = File(backupBase, "${prefix}_$stamp").canonicalFile
-        ensureInside(backupBase, session)
-        if (!session.mkdirs()) throw IOException("Tidak dapat membuat sesi backup.")
-        try {
-            val stats = walkFiles(root) { source, relative ->
-                copyFile(source, File(session, relative))
-            }
-            session.setLastModified(System.currentTimeMillis())
-            return session to stats
-        } catch (error: Exception) {
-            session.deleteRecursively()
-            throw error
-        }
-    }
-
-    override fun inspectAssets(destination: String): String {
-        val root = canonicalDirectory(destination)
-        if (!root.exists() || !root.isDirectory) {
-            return JSONObject().put("exists", false).put("files", 0).put("bytes", 0).put("categories", JSONArray()).toString()
-        }
-        val categories = JSONArray()
-        val overall = TreeStats()
-        val categoryNames = listOf("Art", "Audio", "UI")
-        for (name in categoryNames) {
-            val folder = File(root, name).canonicalFile
-            if (!folder.exists() || !folder.isDirectory) continue
-            val stats = walkFiles(folder) { _, _ -> }
-            overall.files += stats.files
-            overall.bytes += stats.bytes
-            categories.put(JSONObject().put("name", name).put("files", stats.files).put("bytes", stats.bytes))
-        }
-        val other = TreeStats()
-        root.listFiles()?.forEach { entry ->
-            if (entry.isFile) {
-                other.files++
-                other.bytes += entry.length()
-            } else if (entry.isDirectory && entry.name !in categoryNames) {
-                val stats = walkFiles(entry.canonicalFile) { _, _ -> }
-                other.files += stats.files
-                other.bytes += stats.bytes
-            }
-        }
-        overall.files += other.files
-        overall.bytes += other.bytes
-        if (other.files > 0) categories.put(JSONObject().put("name", "Lainnya").put("files", other.files).put("bytes", other.bytes))
-        return JSONObject().put("exists", true).put("files", overall.files).put("bytes", overall.bytes)
-            .put("categories", categories).put("path", root.path).toString()
-    }
-
-    override fun createBackup(destination: String, backupRoot: String): String {
-        val root = canonicalDirectory(destination)
-        val backupBase = canonicalDirectory(backupRoot)
-        val (session, stats) = makeBackupSession(root, backupBase)
-        return JSONObject().put("path", session.path).put("name", session.name)
-            .put("files", stats.files).put("bytes", stats.bytes).toString()
-    }
-
-    override fun listBackups(backupRoot: String): String {
-        val root = canonicalDirectory(backupRoot)
-        if (!root.exists()) return JSONObject().put("backups", JSONArray()).toString()
-        if (!root.isDirectory) throw IOException("Lokasi backup bukan folder.")
-        val backups = JSONArray()
-        val sessions = root.listFiles()?.filter { it.isDirectory && (it.name.startsWith("backup_") || it.name.startsWith("before_restore_")) }
-            ?.sortedByDescending { it.lastModified() }.orEmpty()
-        for (session in sessions.take(50)) {
-            val stats = walkFiles(session.canonicalFile) { _, _ -> }
-            backups.put(JSONObject().put("name", session.name).put("path", session.canonicalPath)
-                .put("files", stats.files).put("bytes", stats.bytes).put("time", session.lastModified()))
-        }
-        return JSONObject().put("backups", backups).toString()
-    }
-
-    override fun restoreBackup(backupSessionPath: String, backupRoot: String, destination: String): String {
-        val backupBase = canonicalDirectory(backupRoot)
-        val session = File(backupSessionPath).canonicalFile
-        ensureInside(backupBase, session)
-        if (!session.exists() || !session.isDirectory) throw IOException("Backup yang dipilih tidak ditemukan.")
-        val destinationRoot = canonicalDirectory(destination)
-        if (destinationRoot.exists() && destinationRoot.isDirectory && (destinationRoot.listFiles()?.isNotEmpty() == true)) {
-            // Keep a safety snapshot before restoring, so the current assets can still be recovered.
-            try { makeBackupSession(destinationRoot, backupBase, "before_restore") } catch (error: Exception) {
-                throw IOException("Backup pengaman gagal dibuat: ${error.message}")
-            }
-        }
-        if (!destinationRoot.exists() && !destinationRoot.mkdirs()) throw IOException("Tidak dapat membuat folder assets tujuan.")
-        var restored = 0
-        var bytes = 0L
-        val stats = walkFiles(session) { source, relative ->
-            val target = File(destinationRoot, relative).canonicalFile
-            ensureInside(destinationRoot, target)
-            copyFile(source, target)
-            restored++
-            bytes += source.length()
-        }
-        return JSONObject().put("files", restored).put("bytes", bytes).put("backup", session.name)
-            .put("safetySnapshotCreated", destinationRoot.exists()).toString()
-    }
 
     override fun destroy() { }
 }

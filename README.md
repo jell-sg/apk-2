@@ -1,53 +1,58 @@
-# Ryuza Official Script v1.9 — Mascot Icon & Motion
+# Ryuza Official Script v2.0.0 — Native Catalog Edition
 
-Android ZIP asset extractor for Mobile Legends with Nebula UI, bottom navigation, folder preview, safe replace, storage checking, haptic feedback, extraction history, ZIP validation, notifications, and Shizuku-powered access.
+Aplikasi Android untuk memindai dan mengekstrak folder asset dari ZIP ke lokasi Mobile Legends melalui Shizuku.
 
-## Asset extraction target
+## Tujuan ekstraksi
 
 `/storage/emulated/0/Android/data/com.mobile.legends/files/dragon2017/assets`
 
-The scanner supports different archive structures including separate `Art`, `Audio`, and `UI` directories and combined folders such as `art_ui_audio_astcinpack` and `art_ui_audio`. Only matching asset folders and their contents are extracted.
+## Struktur ZIP yang didukung
 
-## Simple serial key licensing
+- Folder terpisah `Art/`, `Audio/`, dan `UI/`, termasuk jika berada di dalam folder induk.
+- Folder gabungan yang nama foldernya mengandung `art_ui_audio_astcinpack` atau `art_ui_audio`.
+- Hanya isi folder asset yang cocok yang diekstrak; struktur subfolder di dalam folder asset dipertahankan.
 
-This build uses Firebase Authentication (Email/Password) and Firebase Realtime Database only. It does not require Cloud Functions or Firestore.
+## Halaman aplikasi
 
-- You manually choose the serial key in the HTML admin page.
-- The admin page saves its active status and expiry time in Realtime Database.
-- The APK signs into a Firebase Auth account derived from that serial and reads only its own license record.
-- Without a valid active license, the extractor UI does not open.
-- The APK rechecks the license periodically while running.
+- Home
+- Katalog Skin (native Android)
+- Scanner
+- History (termasuk error report)
+- Community & APK Tools
+- Settings
 
-Follow `firebase-simple/README.md` to enable Email/Password, publish the database rules, and host the HTML admin panel. The admin Authentication UID supplied for this setup is `9SeBQEIngxarlC5THvz61k6iO8V2`; add it as `/admins/9SeBQEIngxarlC5THvz61k6iO8V2 = true` in Realtime Database. The helper file `Ryuza-Admin-UID-Setup.json` contains this node. Import it only inside `/admins`, not at the database root.
+Seluruh katalog dan dialog interaktif berjalan sebagai komponen Android Kotlin; tidak menggunakan WebView untuk menampilkan katalog HTML.
+
+## Fitur utama
+
+- Firebase serial-key gate.
+- Shizuku UserService.
+- ZIP Validator, Folder Preview, Safe Replace, Storage Checker, dan Live Progress.
+- Riwayat ekstraksi, error report, notifikasi, dan haptic feedback.
+- Ikon aplikasi dan maskot Ryuza.
 
 ## Build
 
-The GitHub Actions workflow builds the debug APK using JDK 17, Gradle 8.11.1, and Android SDK 36.
+Project menggunakan Android Gradle Plugin dan Kotlin JVM target 17. Jalankan workflow GitHub Actions `Build Android APK` untuk membangun APK. Build APK belum diverifikasi di lingkungan pembuatan ZIP ini.
 
-## Notes
+## Catatan
 
-- Internet is required for license validation.
-- ZIP processing and extraction remain local on the device; ZIP files are not uploaded to Firebase.
-- The database rules isolate license records by Firebase Auth UID; keep the rules as supplied.
-- No client-side license gate can be guaranteed impossible to bypass if someone modifies/rebuilds the APK. The simple Realtime Database design also checks expiry using the device clock and does not bind keys to a device.
-
-## Realtime Database Security Rules
-
-The exact rules requested for this project are provided in both `database.rules.json` (project root) and `firebase-simple/database.rules.json`. In Firebase Console, open Realtime Database → Rules, replace the current rules with the contents of either file, and publish. The admin UID setup file is `Ryuza-Admin-UID-Setup.json`; add its content under the `/admins` node only.
+Pastikan Shizuku aktif dan buat cadangan asset secara manual sebelum menimpa file di folder tujuan.
 
 
+## Native Ryuza Skin Catalog (v2.0.0)
 
-## Asset Management (v1.8)
+Catalog source: `downloadlite(1).html`. The data is packaged in `app/src/main/assets/catalog.json` with 192 skin entries and 1,319 replace choices. The QRIS graphic is bundled locally as `drawable-nodpi/ryuza_qris.png`.
 
-Versi ini menambahkan halaman **Assets** pada navigasi bawah. Halaman tersebut dapat memindai jumlah dan ukuran file di `dragon2017/assets`, membuat backup lengkap ke `/storage/emulated/0/RyuzaOfficial/Backups`, menampilkan daftar backup, dan memulihkan backup yang dipilih. Sebelum restore, service berusaha membuat snapshot pengaman dari folder assets yang sedang aktif.
+Native features: skin search, category filter, favorites, recently viewed, replace selection, free external download, paid QRIS popup, VIP order to WhatsApp, Android share, report-link to WhatsApp, Community links, and APK Tools links. Skin thumbnails load asynchronously from the source image URLs and are cached in memory.
 
-Setelah ekstraksi selesai, aplikasi juga melakukan pemeriksaan tambahan terhadap inventory tujuan dan menambahkan ringkasan hasilnya ke riwayat. Jika pemeriksaan inventory gagal, hasil ekstraksi tetap dilaporkan berdasarkan hasil service ekstraksi.
-
-Backup dan restore menggunakan Shizuku service dan membutuhkan ruang penyimpanan yang cukup. Jangan menghapus folder backup sebelum memastikan asset hasil pemulihan sudah benar. Backup dilakukan secara lokal dan tidak diunggah ke Firebase.
+The website's separate Firebase statistics listener was not copied into the APK. Catalog favorites, browsing history, selected replace options, and local download counts are stored on-device. The existing APK Firebase serial-key gate and Shizuku extractor remain unchanged.
 
 
-## Mascot branding and motion (v1.9)
+## Native catalog notes
 
-The uploaded red-haired anime character image is now used as the Android launcher icon and as the Ryuza mascot logo in the Home header and hero card. The Home mascot has a lightweight floating/tilt animation with a soft expanding halo. Home cards enter with staggered fade-and-slide motion, and the existing page/button transitions remain.
-
-The motion animators stop when the Home page is not active or the Activity is paused to reduce unnecessary battery use. The launcher icon includes adaptive icon resources for Android 8.0+ and density-specific fallback icons for older launcher handling.
+- 192 catalog entries and 1,319 replace choices are bundled locally; catalogue metadata remains available offline.
+- Skin thumbnails require internet access and are fetched asynchronously from image URLs embedded in the source catalogue.
+- External file links, YouTube, WhatsApp, Saweria, Play Store and SFile links open through Android intents.
+- The paid-link option shows the QRIS image bundled in the APK and prepares a WhatsApp message for payment proof.
+- Catalog favorite/history/selection values are saved in app SharedPreferences.
