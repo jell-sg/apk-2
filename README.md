@@ -1,4 +1,4 @@
-# Ryuza Official Script v2.0.0 — Native Catalog Edition
+# Ryuza Official Script v2.1.0 — Native Catalog & Save Skin Edition
 
 Aplikasi Android untuk memindai dan mengekstrak folder asset dari ZIP ke lokasi Mobile Legends melalui Shizuku.
 
@@ -16,6 +16,7 @@ Aplikasi Android untuk memindai dan mengekstrak folder asset dari ZIP ke lokasi 
 
 - Home
 - Katalog Skin (native Android)
+- Simpan Skin (pilih ZIP, beri nama, dan simpan ke katalog pribadi)
 - Scanner
 - History (termasuk error report)
 - Community & APK Tools
@@ -30,6 +31,9 @@ Seluruh katalog dan dialog interaktif berjalan sebagai komponen Android Kotlin; 
 - ZIP Validator, Folder Preview, Safe Replace, Storage Checker, dan Live Progress.
 - Riwayat ekstraksi, error report, notifikasi, dan haptic feedback.
 - Ikon aplikasi dan maskot Ryuza.
+- Simpan Skin: salin ZIP yang dipilih ke penyimpanan privat aplikasi, validasi direktori ZIP, simpan metadata lokal, dan tampilkan entri tersebut di katalog. ZIP tersimpan dapat dipilih ulang untuk scan/ekstraksi.
+- Katalog pribadi: nama skin, kategori, cover URL opsional, ukuran arsip, folder asset yang terdeteksi, tombol scan & ekstrak, favorit, bagikan, dan hapus.
+- Bottom navigation tujuh tab dengan horizontal scroll pada layar sempit.
 
 ## Build
 
@@ -70,3 +74,11 @@ The website's separate Firebase statistics listener was not copied into the APK.
 ### Important security limitation
 
 This remains a no-Cloud-Functions Firebase Auth + Realtime Database design. It hardens the unmodified APK and prevents users from reading expired/revoked licence records through Firebase Rules. It cannot make a locally installed APK impossible to patch: the serial-to-Firebase-Auth credential derivation is present in the client, and the extractor runs locally through Shizuku. A modified APK can skip a local gate. Strong anti-tamper enforcement requires a trusted server-side validator (for example Cloud Functions/Cloud Run) and, for app attestation, Firebase App Check with Play Integrity. Do not describe this as unbreakable DRM.
+
+
+## Save Skin storage notes (v2.1.0)
+
+- User-selected ZIP files are copied to the app-private `files/saved_skins/` directory and metadata is stored in SharedPreferences. Files are not sent to Firebase.
+- Saved ZIPs are visible in the native Catalog and can be re-opened in Scanner later. Removing an entry deletes its private ZIP after a confirmation prompt.
+- Saved ZIPs are app-private and are removed when the app is uninstalled or its app data is cleared. Export/copy-out is not currently included.
+- Cover image URLs are optional and are fetched only for catalog display; the ZIP itself remains local.
