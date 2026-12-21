@@ -1,6 +1,7 @@
 package com.zipbuddy.extractor
 
 import android.Manifest
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
@@ -34,6 +35,7 @@ import android.view.Window
 import android.view.WindowManager
 import android.view.HapticFeedbackConstants
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.LinearInterpolator
 import android.widget.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -48,6 +50,7 @@ class MainActivity : Activity() {
     private val permissionRequest = 200
     private val notificationRequest = 301
     private val destination = "/storage/emulated/0/Android/data/com.mobile.legends/files/dragon2017/assets"
+    private val backupRoot = "/storage/emulated/0/RyuzaOfficial/Backups"
     private val firebaseApiKey = "AIzaSyBI4w2wOR94NQG3uuPbJzRIaomxKJP1ts8"
     private val firebaseDatabaseUrl = "https://skinml-8871f.firebaseio.com"
     private val licensePrefs by lazy { getSharedPreferences("ryuza_license", MODE_PRIVATE) }
@@ -87,9 +90,22 @@ class MainActivity : Activity() {
     private val pageViews = mutableListOf<View>()
     private val navItems = mutableListOf<LinearLayout>()
     private lateinit var pageHost: FrameLayout
+    private var homeLogoImage: ImageView? = null
+    private var homeLogoRing: View? = null
+    private var logoFloatAnimator: ValueAnimator? = null
+    private var logoPulseAnimator: ValueAnimator? = null
     private lateinit var historyStatText: TextView
     private lateinit var errorStatText: TextView
     private lateinit var storageStatusText: TextView
+    private lateinit var assetOverviewText: TextView
+    private lateinit var assetCategoryContainer: LinearLayout
+    private lateinit var backupContainer: LinearLayout
+    private lateinit var backupStatusText: TextView
+    private lateinit var restoreBackupButton: Button
+    private var selectedBackupPath: String? = null
+    @Volatile private var assetTaskRunning = false
+    @Volatile private var assetOverviewLoading = false
+    @Volatile private var backupListLoading = false
 
     private lateinit var statusText: TextView
     private lateinit var zipNameText: TextView
@@ -119,6 +135,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 setStatus("Shizuku terhubung • siap memindai", true)
                 if (pendingScan) { pendingScan = false; scanZip() }
+                if (selectedPage == 2) { refreshAssetOverview(); refreshBackupList() }
             }
         }
         override fun onServiceDisconnected(name: ComponentName?) {
@@ -130,7 +147,7 @@ class MainActivity : Activity() {
 
     private val serviceArgs by lazy {
         Shizuku.UserServiceArgs(ComponentName(packageName, ExtractUserService::class.java.name))
-            .daemon(false).processNameSuffix("zipbuddy_extract").debuggable(false).version(10)
+            .daemon(false).processNameSuffix("zipbuddy_extract").debuggable(false).version(11)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -145,6 +162,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        stopHomeLogoAnimations()
         mainHandler.removeCallbacksAndMessages(null)
         progressDialog?.dismiss()
         progressDialog = null
@@ -157,11 +175,17 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         applyImmersiveMode()
+        if (::pageHost.isInitialized && selectedPage == 0) startHomeLogoAnimations()
         val savedSerial = licensePrefs.getString("serial", "").orEmpty()
         if (licenseVerified && savedSerial.isNotBlank() && !licenseCheckInProgress &&
             SystemClock.elapsedRealtime() - lastLicenseCheckAt > 120_000L) {
             verifySerialKey(savedSerial, automatic = true)
         }
+    }
+
+    override fun onPause() {
+        stopHomeLogoAnimations()
+        super.onPause()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -491,7 +515,7 @@ class MainActivity : Activity() {
         pageHost = FrameLayout(this).apply { setBackgroundColor(Color.rgb(9, 12, 27)) }
         root.addView(pageHost, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        val pages = listOf(createHomePage(), createScannerPage(), createHistoryPage(), createSettingsPage())
+        val pages = listOf(createHomePage(), createScannerPage(), createAssetsPage(), createHistoryPage(), createSettingsPage())
         pages.forEachIndexed { index, page ->
             page.visibility = if (index == 0) View.VISIBLE else View.GONE
             page.alpha = if (index == 0) 1f else 0f
@@ -502,6 +526,7 @@ class MainActivity : Activity() {
         setContentView(root)
         updateHomeStats()
         updateNavigationSelection()
+        startHomeLogoAnimations()
     }
 
     private fun pageScroll(content: LinearLayout): ScrollView = ScrollView(this).apply {
@@ -522,16 +547,44 @@ class MainActivity : Activity() {
         content.addView(label(subtitle, 12f, Color.rgb(153, 165, 196), false))
     }
 
+    private fun mascotBadge(sizeDp: Int, animated: Boolean = false): FrameLayout {
+        val frame = FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
+        }
+        val ring = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.argb(20, 164, 126, 255))
+                setStroke(dp(2), Color.argb(190, 190, 159, 255))
+            }
+            alpha = 0.62f
+        }
+        frame.addView(ring, FrameLayout.LayoutParams(-1, -1))
+        val avatar = ImageView(this).apply {
+            setImageResource(R.drawable.ryuza_avatar)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.WHITE)
+                setStroke(dp(2), Color.rgb(220, 207, 255))
+            }
+            clipToOutline = true
+            elevation = dp(4).toFloat()
+            contentDescription = "Logo karakter Ryuza Official"
+        }
+        val inset = if (sizeDp >= 80) 7 else 3
+        frame.addView(avatar, FrameLayout.LayoutParams(dp(sizeDp - inset * 2), dp(sizeDp - inset * 2), Gravity.CENTER))
+        if (animated) {
+            homeLogoImage = avatar
+            homeLogoRing = ring
+        }
+        return frame
+    }
+
     private fun brandHeader(): LinearLayout {
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val mark = TextView(this).apply {
-            text = "R"; textSize = 22f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
-            typeface = Typeface.DEFAULT_BOLD
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(137, 103, 255), Color.rgb(79, 54, 174))).apply { cornerRadius = dp(15).toFloat() }
-            elevation = dp(5).toFloat()
-        }
-        header.addView(mark, LinearLayout.LayoutParams(dp(46), dp(46)))
+        header.addView(mascotBadge(48), LinearLayout.LayoutParams(dp(48), dp(48)))
         val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(11), 0, 0, 0) }
         texts.addView(label("RYUZA OFFICIAL", 13f, Color.WHITE, true))
         texts.addView(label("SCRIPT  •  NEBULA EDITION", 9f, Color.rgb(153, 165, 196), true))
@@ -542,27 +595,40 @@ class MainActivity : Activity() {
 
     private fun createHomePage(): View {
         val content = pageContent()
-        content.addView(brandHeader())
+        val brand = brandHeader()
+        content.addView(brand)
 
         val hero = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(19), dp(20), dp(19), dp(18))
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(18), dp(18), dp(18), dp(18))
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(65, 48, 137), Color.rgb(35, 32, 78), Color.rgb(23, 29, 54))).apply {
+                intArrayOf(Color.rgb(75, 49, 151), Color.rgb(38, 34, 88), Color.rgb(20, 29, 58))).apply {
                 cornerRadius = dp(25).toFloat()
-                setStroke(dp(1), Color.rgb(104, 85, 176))
+                setStroke(dp(1), Color.rgb(119, 96, 194))
             }
-            elevation = dp(4).toFloat()
+            elevation = dp(5).toFloat()
         }
-        hero.addView(label("ASSET MANAGEMENT SYSTEM", 9f, Color.rgb(213, 202, 255), true).apply { letterSpacing = 0.16f })
-        hero.addView(label("Make your assets\nready to use.", 27f, Color.WHITE, true).apply { setPadding(0, dp(9), 0, dp(7)) })
-        hero.addView(label("Deteksi folder ZIP dan ekstrak asset Mobile Legends dengan satu alur yang praktis.", 12f, Color.rgb(211, 209, 238), false))
+        val heroTop = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            clipToPadding = false
+        }
+        val heroCopy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        heroCopy.addView(label("ASSET MANAGEMENT SYSTEM", 9f, Color.rgb(220, 210, 255), true).apply { letterSpacing = 0.13f })
+        heroCopy.addView(label("Your Assets,\nYour Control.", 24f, Color.WHITE, true).apply { setPadding(0, dp(8), 0, 0); setLineSpacing(dp(1).toFloat(), 1f) })
+        heroTop.addView(heroCopy, LinearLayout.LayoutParams(0, -2, 1f))
+        heroTop.addView(mascotBadge(98, animated = true), LinearLayout.LayoutParams(dp(98), dp(98)).apply { marginStart = dp(7) })
+        hero.addView(heroTop)
+        hero.addView(label("Deteksi folder ZIP dan ekstrak asset Mobile Legends dengan satu alur yang praktis.", 12f, Color.rgb(211, 209, 238), false).apply { setPadding(0, dp(10), 0, 0) })
         val heroButton = primaryButton("BUKA SMART SCANNER  →") {
             selectPage(1)
             if (zipUri == null) chooseZip()
         }
         hero.addView(heroButton, params(top = 17))
-        content.addView(hero, params(top = 23))
+        content.addView(hero, params(top = 19))
 
         val statusCard = card()
         val statusRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -592,14 +658,81 @@ class MainActivity : Activity() {
 
         val quickCard = card()
         quickCard.addView(sectionTitle("QUICK ACCESS"))
-        quickCard.addView(makeSecondaryButton("◷   LIHAT RIWAYAT EKSTRAK") { selectPage(2) }, params(top = 10))
-        quickCard.addView(makeSecondaryButton("⚙   PENGATURAN APLIKASI") { selectPage(3) }, params(top = 8))
+        quickCard.addView(makeSecondaryButton("▦   KELOLA ASSET & BACKUP") { selectPage(2) }, params(top = 10))
+        quickCard.addView(makeSecondaryButton("◷   LIHAT RIWAYAT EKSTRAK") { selectPage(3) }, params(top = 8))
+        quickCard.addView(makeSecondaryButton("⚙   PENGATURAN APLIKASI") { selectPage(4) }, params(top = 8))
         content.addView(quickCard, params(top = 12))
 
         content.addView(label("RYUZA OFFICIAL SCRIPT  •  NEBULA X", 9f, Color.rgb(101, 115, 151), true).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(22), 0, dp(5))
         })
-        return pageScroll(content)
+        val homeScroll = pageScroll(content)
+        homeScroll.post {
+            listOf(brand, hero, statusCard, stats, quickCard).forEachIndexed { index, view ->
+                view.alpha = 0f
+                view.translationY = dp(13).toFloat()
+                view.postDelayed({
+                    if (view.visibility == View.VISIBLE) {
+                        view.animate().alpha(1f).translationY(0f).setDuration(420L)
+                            .setInterpolator(DecelerateInterpolator()).start()
+                    }
+                }, 55L + index * 85L)
+            }
+        }
+        return homeScroll
+    }
+
+    private fun startHomeLogoAnimations() {
+        val avatar = homeLogoImage ?: return
+        val ring = homeLogoRing ?: return
+        if (logoFloatAnimator?.isRunning == true || logoPulseAnimator?.isRunning == true) return
+
+        logoFloatAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 3600L
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = LinearInterpolator()
+            addUpdateListener { animator ->
+                val phase = (animator.animatedFraction * Math.PI * 2.0)
+                val wave = kotlin.math.sin(phase).toFloat()
+                avatar.translationY = wave * dp(3).toFloat()
+                avatar.rotation = wave * 1.15f
+                val scale = 1f + (kotlin.math.cos(phase).toFloat() * 0.012f)
+                avatar.scaleX = scale
+                avatar.scaleY = scale
+            }
+            start()
+        }
+        logoPulseAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 2500L
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = LinearInterpolator()
+            addUpdateListener { animator ->
+                val progress = animator.animatedFraction
+                val scale = 0.91f + (0.20f * progress)
+                ring.scaleX = scale
+                ring.scaleY = scale
+                ring.alpha = 0.68f * (1f - progress)
+            }
+            start()
+        }
+    }
+
+    private fun stopHomeLogoAnimations() {
+        logoFloatAnimator?.cancel()
+        logoFloatAnimator = null
+        logoPulseAnimator?.cancel()
+        logoPulseAnimator = null
+        homeLogoImage?.apply {
+            translationY = 0f
+            rotation = 0f
+            scaleX = 1f
+            scaleY = 1f
+        }
+        homeLogoRing?.apply {
+            scaleX = 1f
+            scaleY = 1f
+            alpha = 0.62f
+        }
     }
 
     private fun createScannerPage(): View {
@@ -652,6 +785,242 @@ class MainActivity : Activity() {
         content.addView(label("TARGET OTOMATIS", 9f, Color.rgb(169, 145, 255), true).apply { setPadding(0, dp(17), 0, dp(5)) })
         content.addView(label(destination, 10f, Color.rgb(181, 192, 217), false))
         return pageScroll(content)
+    }
+
+    private fun createAssetsPage(): View {
+        val content = pageContent()
+        addPageHeader(content, "ASSET MANAGEMENT", "Assets & Backup", "Pantau isi folder assets, buat cadangan, dan pulihkan file sebelumnya.")
+
+        val inventoryCard = card()
+        inventoryCard.addView(sectionTitle("ASSET INVENTORY"))
+        assetOverviewText = label("Hubungkan Shizuku lalu tekan refresh untuk memeriksa folder assets.", 12f, Color.rgb(178, 190, 216), false).apply {
+            setPadding(0, dp(10), 0, dp(10)); setLineSpacing(dp(3).toFloat(), 1f)
+        }
+        inventoryCard.addView(assetOverviewText)
+        assetCategoryContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        inventoryCard.addView(assetCategoryContainer)
+        inventoryCard.addView(makeSecondaryButton("↻   REFRESH ASSET INVENTORY") { refreshAssetOverview() }, params(top = 11))
+        content.addView(inventoryCard, params(top = 17))
+
+        val backupCard = card()
+        backupCard.addView(sectionTitle("BACKUP & RESTORE"))
+        backupStatusText = label("Backup disimpan di $backupRoot", 11f, Color.rgb(160, 174, 202), false).apply {
+            setPadding(0, dp(9), 0, dp(10)); setLineSpacing(dp(2).toFloat(), 1f)
+        }
+        backupCard.addView(backupStatusText)
+        backupCard.addView(primaryButton("BUAT BACKUP ASSETS SEKARANG") { createAssetBackup() })
+        backupCard.addView(label("Backup mencadangkan seluruh isi assets ke penyimpanan bersama. Sebelum restore, aplikasi membuat snapshot pengaman dari kondisi saat ini.", 10f, Color.rgb(146, 160, 190), false).apply {
+            setPadding(0, dp(9), 0, dp(4))
+        })
+        content.addView(backupCard, params(top = 12))
+
+        val backupsCard = card()
+        val backupsHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        backupsHeader.addView(sectionTitle("BACKUP TERSIMPAN"), LinearLayout.LayoutParams(0, -2, 1f))
+        backupsHeader.addView(smallAction("REFRESH") { refreshBackupList() })
+        backupsCard.addView(backupsHeader)
+        backupContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        backupsCard.addView(backupContainer)
+        restoreBackupButton = primaryButton("PULIHKAN BACKUP TERPILIH") { restoreSelectedBackup() }
+        restoreBackupButton.isEnabled = false
+        backupsCard.addView(restoreBackupButton, params(top = 12))
+        content.addView(backupsCard, params(top = 12))
+
+        content.addView(label("BACKUP ROOT", 9f, Color.rgb(169, 145, 255), true).apply { setPadding(0, dp(17), 0, dp(5)) })
+        content.addView(label(backupRoot, 10f, Color.rgb(161, 174, 203), false))
+        return pageScroll(content)
+    }
+
+    private fun showAssetBusyDialog(title: String, detail: String): Dialog {
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        dialog.setCancelable(false)
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(23), dp(24), dp(22))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(30, 34, 61), Color.rgb(16, 21, 40))).apply {
+                cornerRadius = dp(23).toFloat(); setStroke(dp(1), Color.rgb(88, 72, 147))
+            }
+        }
+        val spinner = ProgressBar(this).apply {
+            indeterminateTintList = android.content.res.ColorStateList.valueOf(Color.rgb(175, 147, 255))
+        }
+        panel.addView(spinner, LinearLayout.LayoutParams(dp(42), dp(42)))
+        panel.addView(label(title, 16f, Color.WHITE, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(13), 0, dp(5)) })
+        panel.addView(label(detail, 11f, Color.rgb(171, 183, 210), false).apply { gravity = Gravity.CENTER })
+        dialog.setContentView(panel)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dialog.show()
+        dialog.window?.setLayout(minOf(dp(340), resources.displayMetrics.widthPixels - dp(36)), -2)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        applyImmersiveToWindow(dialog.window)
+        return dialog
+    }
+
+    private fun refreshAssetOverview() {
+        val service = extractService ?: run {
+            assetOverviewText.text = "Shizuku belum terhubung. Hubungkan Shizuku untuk membaca folder Android/data."
+            checkShizuku()
+            return
+        }
+        if (assetOverviewLoading) return
+        assetOverviewLoading = true
+        assetOverviewText.text = "Memindai isi folder assets…"
+        assetCategoryContainer.removeAllViews()
+        Thread {
+            try {
+                val result = JSONObject(service.inspectAssets(destination))
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (!result.optBoolean("exists")) {
+                        assetOverviewText.text = "Folder assets belum ditemukan. Jalankan ekstraksi terlebih dahulu."
+                        assetCategoryContainer.removeAllViews()
+                    } else {
+                        assetOverviewText.text = "${result.optInt("files")} file terdeteksi\nTotal ukuran: ${formatBytes(result.optLong("bytes"))}\nLokasi: ${result.optString("path")}" 
+                        val categories = result.optJSONArray("categories") ?: JSONArray()
+                        assetCategoryContainer.removeAllViews()
+                        for (i in 0 until categories.length()) {
+                            val item = categories.getJSONObject(i)
+                            val row = LinearLayout(this).apply {
+                                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                                setPadding(dp(10), dp(9), dp(10), dp(9)); background = rounded(Color.rgb(31, 39, 66), 13)
+                            }
+                            row.addView(label("▣  ${item.optString("name")}", 12f, Color.WHITE, true), LinearLayout.LayoutParams(0, -2, 1f))
+                            row.addView(label("${item.optInt("files")} file  •  ${formatBytes(item.optLong("bytes"))}", 10f, Color.rgb(183, 193, 218), false))
+                            assetCategoryContainer.addView(row, params(top = 6))
+                        }
+                    }
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) assetOverviewText.text = "Gagal membaca assets: ${error.message ?: "error tidak diketahui"}"
+                }
+            } finally { assetOverviewLoading = false }
+        }.start()
+    }
+
+    private fun refreshBackupList() {
+        val service = extractService ?: run {
+            if (::backupStatusText.isInitialized) backupStatusText.text = "Hubungkan Shizuku untuk memuat daftar backup."
+            checkShizuku()
+            return
+        }
+        if (!::backupContainer.isInitialized || backupListLoading || assetTaskRunning) return
+        backupListLoading = true
+        backupContainer.removeAllViews()
+        backupContainer.addView(label("Memuat daftar backup…", 11f, Color.rgb(164, 177, 204), false))
+        Thread {
+            try {
+                val result = JSONObject(service.listBackups(backupRoot))
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    renderBackupList(result)
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        backupContainer.removeAllViews()
+                        backupContainer.addView(label("Gagal membaca backup: ${error.message}", 11f, Color.rgb(255, 171, 158), false))
+                    }
+                }
+            } finally { backupListLoading = false }
+        }.start()
+    }
+
+    private fun renderBackupList(result: JSONObject) {
+        backupContainer.removeAllViews()
+        val backups = result.optJSONArray("backups") ?: JSONArray()
+        if (backups.length() == 0) {
+            backupContainer.addView(label("Belum ada backup tersimpan.", 11f, Color.rgb(154, 168, 197), false).apply { setPadding(0, dp(10), 0, dp(5)) })
+            selectedBackupPath = null
+            restoreBackupButton.isEnabled = false
+            return
+        }
+        for (i in 0 until backups.length()) {
+            val item = backups.getJSONObject(i)
+            val path = item.optString("path")
+            val selected = path == selectedBackupPath
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(11), dp(12), dp(11))
+                background = rounded(if (selected) Color.rgb(54, 43, 91) else Color.rgb(31, 39, 66), 14)
+                isClickable = true; isFocusable = true
+                setOnClickListener {
+                    tapFeedback(this)
+                    selectedBackupPath = path
+                    renderBackupList(result)
+                }
+            }
+            row.addView(label(item.optString("name"), 11f, Color.WHITE, true))
+            val time = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(item.optLong("time")))
+            row.addView(label("${item.optInt("files")} file  •  ${formatBytes(item.optLong("bytes"))}  •  $time", 9f, Color.rgb(163, 177, 205), false).apply { setPadding(0, dp(5), 0, 0) })
+            backupContainer.addView(row, params(top = 7))
+        }
+        restoreBackupButton.isEnabled = !selectedBackupPath.isNullOrBlank()
+    }
+
+    private fun createAssetBackup() {
+        val service = extractService ?: run { checkShizuku(); return }
+        if (assetTaskRunning || isExtracting) return
+        assetTaskRunning = true
+        val dialog = showAssetBusyDialog("Membuat backup", "Menyalin isi folder assets ke penyimpanan backup…")
+        Thread {
+            try {
+                val result = JSONObject(service.createBackup(destination, backupRoot))
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    dialog.dismiss()
+                    assetTaskRunning = false
+                    backupStatusText.text = "Backup berhasil: ${result.optString("name")}\n${result.optInt("files")} file  •  ${formatBytes(result.optLong("bytes"))}"
+                    selectedBackupPath = result.optString("path")
+                    refreshBackupList()
+                    Toast.makeText(this, "Backup berhasil dibuat", Toast.LENGTH_SHORT).show()
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    dialog.dismiss(); assetTaskRunning = false
+                    backupStatusText.text = "Backup gagal: ${error.message ?: "error tidak diketahui"}"
+                    addError("Asset Backup", error.message ?: "Backup gagal")
+                }
+            }
+        }.start()
+    }
+
+    private fun restoreSelectedBackup() {
+        val path = selectedBackupPath ?: return
+        val service = extractService ?: run { checkShizuku(); return }
+        if (assetTaskRunning || isExtracting) return
+        AlertDialog.Builder(this)
+            .setTitle("Pulihkan backup?")
+            .setMessage("File dari backup terpilih akan disalin ke folder assets. File yang memiliki nama sama akan ditimpa. Ryuza akan membuat snapshot pengaman dari assets saat ini sebelum pemulihan.")
+            .setNegativeButton("BATAL", null)
+            .setPositiveButton("PULIHKAN") { _, _ ->
+                assetTaskRunning = true
+                val dialog = showAssetBusyDialog("Memulihkan backup", "Menyalin file backup dan membuat snapshot pengaman…")
+                Thread {
+                    try {
+                        val result = JSONObject(service.restoreBackup(path, backupRoot, destination))
+                        runOnUiThread {
+                            if (isFinishing || isDestroyed) return@runOnUiThread
+                            dialog.dismiss(); assetTaskRunning = false
+                            backupStatusText.text = "Pemulihan selesai: ${result.optInt("files")} file  •  ${formatBytes(result.optLong("bytes"))}. Snapshot pengaman dibuat sebelum restore."
+                            refreshAssetOverview(); refreshBackupList()
+                            Toast.makeText(this, "Backup berhasil dipulihkan", Toast.LENGTH_LONG).show()
+                        }
+                    } catch (error: Exception) {
+                        runOnUiThread {
+                            if (isFinishing || isDestroyed) return@runOnUiThread
+                            dialog.dismiss(); assetTaskRunning = false
+                            backupStatusText.text = "Pemulihan gagal: ${error.message ?: "error tidak diketahui"}"
+                            addError("Restore Backup", error.message ?: "Restore gagal")
+                        }
+                    }
+                }.start()
+            }
+            .show().also { applyImmersiveToWindow(it.window) }
     }
 
     private fun createHistoryPage(): View {
@@ -736,7 +1105,7 @@ class MainActivity : Activity() {
                 setStroke(dp(1), Color.rgb(39, 47, 76))
             }
         }
-        val items = listOf("⌂" to "HOME", "⌕" to "SCANNER", "↶" to "HISTORY", "⚙" to "SETTINGS")
+        val items = listOf("⌂" to "HOME", "⌕" to "SCAN", "▦" to "ASSETS", "↶" to "HISTORY", "⚙" to "SETTINGS")
         items.forEachIndexed { index, pair ->
             val item = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -772,6 +1141,8 @@ class MainActivity : Activity() {
             }
         }
         updateNavigationSelection()
+        if (index == 0) startHomeLogoAnimations() else stopHomeLogoAnimations()
+        if (index == 2 && ::assetOverviewText.isInitialized) { refreshAssetOverview(); refreshBackupList() }
     }
 
     private fun updateNavigationSelection() {
@@ -1302,13 +1673,22 @@ class MainActivity : Activity() {
                     }
                 }
                 val result = service.extract(countPfd!!, extractPfd!!, destination, selectedJson, overwriteExisting, callback)
+                val verificationText = try {
+                    val verification = JSONObject(service.inspectAssets(destination))
+                    if (verification.optBoolean("exists")) {
+                        "Verifikasi tujuan: ${verification.optInt("files")} file terbaca, ${formatBytes(verification.optLong("bytes"))}."
+                    } else "Verifikasi tujuan belum menemukan folder assets."
+                } catch (verifyError: Exception) {
+                    "Verifikasi tambahan tidak tersedia: ${verifyError.message ?: "gagal membaca inventory"}."
+                }
+                val finalResult = "$result $verificationText"
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     progressBar.progress = 100
-                    progressText.text = "100% • $result"
-                    finishExtractionProgressPopup(true, result)
-                    setStatus("Ekstraksi berhasil diselesaikan", true)
-                    addHistory(zipName, result)
+                    progressText.text = "100% • $finalResult"
+                    finishExtractionProgressPopup(true, finalResult)
+                    setStatus("Ekstraksi selesai • pemeriksaan hasil dilakukan", true)
+                    addHistory(zipName, finalResult)
                     showFinishedNotification("Ekstraksi selesai", "$zipName berhasil diproses.")
                     isExtracting = false
                     scanButton.isEnabled = true

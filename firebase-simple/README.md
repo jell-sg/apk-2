@@ -18,15 +18,19 @@ No Cloud Functions, service account, Firestore, or Blaze plan for Functions is n
 2. In **Authentication → Sign-in method**, enable **Email/Password**.
 3. Make sure **Realtime Database** exists and its URL matches the APK config: `https://skinml-8871f.firebaseio.com`.
 4. In **Authentication → Users**, create your admin user using Email/Password. Copy its UID.
-5. In Realtime Database data, create this node (replace `YOUR_ADMIN_UID`):
+5. Your admin Authentication UID is already set to:
+
+   `9SeBQEIngxarlC5THvz61k6iO8V2`
+
+   In Realtime Database → Data, create `/admins` if it does not exist, then add the child key below with Boolean value `true`:
 
    ```json
    {
-     "admins": {
-       "YOUR_ADMIN_UID": true
-     }
+     "9SeBQEIngxarlC5THvz61k6iO8V2": true
    }
    ```
+
+   The same setup is included in `Ryuza-Admin-UID-Setup.json`. Import that file's content **inside the `/admins` node only**. Do not import it at the database root because that could replace existing database data.
 
 6. Publish `database.rules.json` in Realtime Database → Rules. It lets an admin read/write the license list, while a license account can read only its own license record. Normal users cannot write license data.
 
