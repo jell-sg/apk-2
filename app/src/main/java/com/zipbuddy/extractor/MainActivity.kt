@@ -92,9 +92,12 @@ class MainActivity : Activity() {
     private var downloadZipListContainer: LinearLayout? = null
     private var downloadScanStatusText: TextView? = null
     private var downloadAccessButton: Button? = null
-    private var selectedDownloadZipUri: Uri? = null
-    private data class DownloadZipItem(val uri: Uri, val name: String, val size: Long, val modified: Long, val parent: String)
+    private var selectedDownloadZipPath: String? = null
+    @Volatile private var downloadScanInProgress = false
+    private var scannerDownloadZipPath: String? = null
+    private data class DownloadZipItem(val path: String, val name: String, val size: Long, val modified: Long, val parent: String)
     private var selectedSaveSkinUri: Uri? = null
+    private var selectedSaveSkinPath: String? = null
     private var saveSkinButton: Button? = null
     private lateinit var saveSkinNameInput: EditText
     private lateinit var saveSkinImageInput: EditText
@@ -107,7 +110,7 @@ class MainActivity : Activity() {
     private val catalogCategories = listOf("Semua kategori", "Collector", "Starlight", "Luckybox", "Legend", "Epic", "Kolaborasi", "Lainnya", "Skin tersimpan")
     private val pickZip = 10
     private val pickSaveSkinZip = 11
-    private val pickDownloadFolder = 12
+    private val downloadDirectoryPath = "/storage/emulated/0/Download"
     private val permissionRequest = 200
     private val notificationRequest = 301
     private val destination = "/storage/emulated/0/Android/data/com.mobile.legends/files/dragon2017/assets"
@@ -137,6 +140,11 @@ class MainActivity : Activity() {
     private var extractService: IExtractService? = null
     private var isBinding = false
     private var pendingScan = false
+    private var pendingPreview = false
+    private var pendingDownloadScan = false
+    private var pendingExtraction = false
+    private var pendingExtractionOverwrite = false
+    private var permissionRequestInFlight = false
     private val selectedFolders = linkedSetOf<String>()
     private var isExtracting = false
     private var pendingNotification: Pair<String, String>? = null
@@ -174,37 +182,120 @@ class MainActivity : Activity() {
     private lateinit var validatorText: TextView
     private lateinit var folderSummary: TextView
 
-    private val permissionListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
-        if (requestCode == permissionRequest) {
-            if (grantResult == PackageManager.PERMISSION_GRANTED) bindExtractService()
-            else setStatus("Izin Shizuku ditolak. Izinkan Ryuza Official Script di aplikasi Shizuku.", false)
+    /** Restore scanner controls after a permission/binding failure so the user can retry. */
+    private fun restoreScannerControls() {
+        if (::scanButton.isInitialized) scanButton.isEnabled = true
+        if (::extractButton.isInitialized) {
+            extractButton.isEnabled = selectedFolders.isNotEmpty() && !isExtracting && !previewInProgress
+        }
+        if (::folderContainer.isInitialized) {
+            setFolderChecksEnabled(!isExtracting && !previewInProgress)
         }
     }
 
-    private val serviceConnection = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
-            extractService = IExtractService.Stub.asInterface(binder)
+    private val bindTimeout: Runnable = Runnable {
+        if (isBinding && extractService == null) {
             isBinding = false
-            runOnUiThread {
-                setStatus("Shizuku terhubung • siap memindai", true)
-                if (pendingScan) { pendingScan = false; scanZip() }
+            try { Shizuku.unbindUserService(serviceArgs, serviceConnection, true) } catch (_: Exception) { }
+            setStatus("Server Shizuku aktif, tetapi layanan extractor gagal dimulai. Tekan CEK / HUBUNGKAN SHIZUKU untuk mencoba lagi.", false)
+            restoreScannerControls()
+            Toast.makeText(this, "Layanan extractor tidak merespons. Coba hubungkan ulang.", Toast.LENGTH_LONG).show()
+        }
+    }
+    private val binderReceivedListener: Shizuku.OnBinderReceivedListener = Shizuku.OnBinderReceivedListener {
+        if (licenseVerified && ::statusText.isInitialized) checkShizuku()
+    }
+    private val binderDeadListener: Shizuku.OnBinderDeadListener = Shizuku.OnBinderDeadListener {
+        extractService = null
+        isBinding = false
+        permissionRequestInFlight = false
+        mainHandler.removeCallbacks(bindTimeout)
+        if (::statusText.isInitialized) {
+            setStatus("Server Shizuku terputus. Aktifkan kembali Shizuku.", false)
+            restoreScannerControls()
+        }
+    }
+
+    private val permissionListener: Shizuku.OnRequestPermissionResultListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+        if (requestCode == permissionRequest) {
+            permissionRequestInFlight = false
+            if (grantResult == PackageManager.PERMISSION_GRANTED) bindExtractService()
+            else {
+                pendingScan = false; pendingPreview = false; pendingDownloadScan = false; pendingExtraction = false
+                setStatus("Izin Shizuku ditolak. Buka Shizuku → Aplikasi → Ryuza Official Script → Izinkan.", false)
+                restoreScannerControls()
             }
         }
+    }
+
+    private val serviceConnection: ServiceConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            val liveBinder = binder?.takeIf { it.isBinderAlive }
+            val remote = liveBinder?.let { IExtractService.Stub.asInterface(it) }
+            if (remote == null) {
+                extractService = null
+                isBinding = false
+                mainHandler.removeCallbacks(bindTimeout)
+                runOnUiThread {
+                    setStatus("Layanan extractor Shizuku gagal dimulai (binder kosong). Coba hubungkan ulang.", false)
+                    restoreScannerControls()
+                }
+                return
+            }
+            extractService = remote
+            isBinding = false
+            mainHandler.removeCallbacks(bindTimeout)
+            runOnUiThread {
+                setStatus("Shizuku aktif • layanan extractor siap", true)
+                runPendingShizukuActions()
+            }
+        }
+
         override fun onServiceDisconnected(name: ComponentName?) {
             extractService = null
             isBinding = false
-            runOnUiThread { setStatus("Koneksi Shizuku terputus", false) }
+            mainHandler.removeCallbacks(bindTimeout)
+            runOnUiThread {
+                setStatus("Layanan extractor Shizuku terputus. Tekan Hubungkan Ulang.", false)
+                restoreScannerControls()
+            }
+        }
+
+        override fun onBindingDied(name: ComponentName?) {
+            extractService = null
+            isBinding = false
+            mainHandler.removeCallbacks(bindTimeout)
+            runOnUiThread {
+                setStatus("Binding Shizuku mati. Hubungkan ulang layanan extractor.", false)
+                restoreScannerControls()
+            }
+        }
+
+        override fun onNullBinding(name: ComponentName?) {
+            extractService = null
+            isBinding = false
+            mainHandler.removeCallbacks(bindTimeout)
+            runOnUiThread {
+                setStatus("Shizuku mengembalikan binder kosong. Periksa instalasi APK.", false)
+                restoreScannerControls()
+            }
         }
     }
 
-    private val serviceArgs by lazy {
+    private val serviceArgs: Shizuku.UserServiceArgs by lazy {
         Shizuku.UserServiceArgs(ComponentName(packageName, ExtractUserService::class.java.name))
-            .daemon(false).processNameSuffix("zipbuddy_extract").debuggable(false).version(13)
+            .tag("ryuza_official_asset_extractor")
+            .daemon(false)
+            .processNameSuffix("ryuza_extract")
+            .debuggable(false)
+            .version(22)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Shizuku.addRequestPermissionResultListener(permissionListener)
+        Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
+        Shizuku.addBinderDeadListener(binderDeadListener)
         val savedSerial = readLicenseSecret("serial").orEmpty()
         showLicenseGate(savedSerial)
         if (savedSerial.isNotBlank()) {
@@ -220,6 +311,9 @@ class MainActivity : Activity() {
         progressDialog?.dismiss()
         progressDialog = null
         Shizuku.removeRequestPermissionResultListener(permissionListener)
+        Shizuku.removeBinderReceivedListener(binderReceivedListener)
+        Shizuku.removeBinderDeadListener(binderDeadListener)
+        mainHandler.removeCallbacks(bindTimeout)
         try { Shizuku.unbindUserService(serviceArgs, serviceConnection, false) } catch (_: Exception) { }
         super.onDestroy()
     }
@@ -234,6 +328,7 @@ class MainActivity : Activity() {
             SystemClock.elapsedRealtime() - lastLicenseCheckAt > 60_000L) {
             verifySerialKey(savedSerial, automatic = true)
         }
+        if (licenseVerified && ::statusText.isInitialized) checkShizuku()
     }
 
     override fun onPause() {
@@ -631,6 +726,7 @@ class MainActivity : Activity() {
         renderErrors()
         renderCatalogList()
         renderSavedSkinList()
+        mainHandler.postDelayed({ if (!isFinishing && licenseVerified) checkShizuku() }, 450L)
         showSupportDialog()
     }
 
@@ -886,6 +982,11 @@ class MainActivity : Activity() {
         chooseCard.addView(zipNameText)
         scanButton = primaryButton("PILIH ZIP & MULAI SCAN") { chooseZip() }
         chooseCard.addView(scanButton, params())
+        chooseCard.addView(makeSecondaryButton("CEK / HUBUNGKAN SHIZUKU") { checkShizuku() }, params(top = 8))
+        chooseCard.addView(makeSecondaryButton("SCAN ZIP DI FOLDER DOWNLOAD") {
+            selectPage(2)
+            scanDownloadZipFiles()
+        }, params(top = 8))
         content.addView(chooseCard, params(top = 17))
 
         validatorText = label("ZIP Validator akan memeriksa struktur arsip setelah file dipilih.", 12f, Color.rgb(167, 178, 204), false)
@@ -1040,9 +1141,9 @@ class MainActivity : Activity() {
             addView(sectionTitle("ZIP DI FOLDER DOWNLOAD"), LinearLayout.LayoutParams(0, -2, 1f))
             addView(label("AUTO SCAN", 8f, Color.rgb(169, 145, 255), true))
         })
-        downloadScanStatusText = label("Memeriksa akses folder Download…", 10f, Color.rgb(164, 180, 211), false).apply { setPadding(0, dp(7), 0, dp(8)) }
+        downloadScanStatusText = label("Menyiapkan pemindai ZIP Download melalui Shizuku…", 10f, Color.rgb(164, 180, 211), false).apply { setPadding(0, dp(7), 0, dp(8)) }
         downloadScanCard.addView(downloadScanStatusText)
-        downloadAccessButton = makeSecondaryButton("IZINKAN AKSES FOLDER DOWNLOAD") { chooseDownloadFolder() }
+        downloadAccessButton = makeSecondaryButton("HUBUNGKAN & SCAN DOWNLOAD") { scanDownloadZipFiles() }
         downloadScanCard.addView(downloadAccessButton, params())
         val downloadActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         downloadActions.addView(catalogMiniButton("SCAN ULANG", false) { scanDownloadZipFiles() }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(4); topMargin = dp(7) })
@@ -1169,87 +1270,69 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Android membatasi pemindaian folder Download milik pengguna.
-     * Pengguna memberi izin satu kali melalui Storage Access Framework;
-     * izin tree disimpan sehingga ZIP bisa dipindai otomatis pada pembukaan berikutnya.
+     * Scan public Download directly through the Shizuku UserService (shell identity).
+     * This avoids ACTION_OPEN_DOCUMENT_TREE, which Android 11+ blocks for /Download.
      */
-    private fun chooseDownloadFolder() {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-            addFlags(Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
-        }
-        startActivityForResult(intent, pickDownloadFolder)
-    }
-
     private fun scanDownloadZipFiles() {
         val list = downloadZipListContainer ?: return
-        val savedTree = prefs.getString("download_folder_tree_uri", null)
-        if (savedTree.isNullOrBlank()) {
-            downloadScanStatusText?.text = "Izinkan akses folder Download satu kali. Setelah itu file ZIP akan dipindai otomatis setiap membuka halaman ini."
+        val service = extractService
+        if (service == null) {
+            pendingDownloadScan = true
+            downloadScanStatusText?.text = "Menghubungkan layanan Shizuku untuk memindai /storage/emulated/0/Download…"
             downloadAccessButton?.visibility = View.VISIBLE
-            downloadAccessButton?.text = "IZINKAN AKSES FOLDER DOWNLOAD"
+            downloadAccessButton?.text = "HUBUNGKAN SHIZUKU & SCAN"
             list.removeAllViews()
-            list.addView(label("Belum ada akses folder Download.", 10f, Color.rgb(145, 160, 190), false).apply { setPadding(0, dp(5), 0, dp(4)) })
+            list.addView(label("Pemindaian otomatis membutuhkan layanan Shizuku aktif.", 10f, Color.rgb(145, 160, 190), false).apply { setPadding(0, dp(5), 0, dp(4)) })
+            checkShizuku()
             return
         }
 
-        val treeUri = Uri.parse(savedTree)
-        downloadScanStatusText?.text = "Sedang memindai file ZIP di Download dan subfolder…"
+        if (downloadScanInProgress) return
+        downloadScanInProgress = true
+        pendingDownloadScan = false
+        downloadScanStatusText?.text = "Memindai ZIP di /storage/emulated/0/Download dan subfolder…"
         downloadAccessButton?.visibility = View.VISIBLE
-        downloadAccessButton?.text = "GANTI FOLDER"
+        downloadAccessButton?.text = "SCAN ULANG DOWNLOAD"
         list.removeAllViews()
         list.addView(label("Memindai arsip ZIP…", 10f, Color.rgb(164, 180, 211), false))
 
         Thread {
-            val found = mutableListOf<DownloadZipItem>()
             var scanError: String? = null
+            val found = mutableListOf<DownloadZipItem>()
             try {
-                val root = DocumentFile.fromTreeUri(this, treeUri)
-                    ?: throw IllegalStateException("Folder Download tidak dapat dibuka. Izinkan ulang foldernya.")
-                if (!root.canRead()) throw SecurityException("Akses baca folder Download sudah tidak tersedia. Izinkan ulang foldernya.")
-                val visited = HashSet<String>()
-
-                fun walk(folder: DocumentFile, depth: Int) {
-                    if (depth > 4 || found.size >= 500) return
-                    val key = folder.uri.toString()
-                    if (!visited.add(key)) return
-                    val children = try { folder.listFiles() } catch (_: Exception) { emptyArray() }
-                    for (child in children) {
-                        if (found.size >= 500) break
-                        val name = child.name ?: continue
-                        if (child.isDirectory) {
-                            walk(child, depth + 1)
-                        } else if (child.isFile && name.lowercase(Locale.ROOT).endsWith(".zip")) {
-                            found.add(DownloadZipItem(
-                                uri = child.uri,
-                                name = name,
-                                size = child.length(),
-                                modified = child.lastModified(),
-                                parent = folder.name ?: "Download"
-                            ))
-                        }
-                    }
+                val result = JSONObject(service.listDownloadZipFiles(downloadDirectoryPath))
+                val files = result.optJSONArray("files") ?: JSONArray()
+                for (i in 0 until files.length()) {
+                    val item = files.optJSONObject(i) ?: continue
+                    val path = item.optString("path")
+                    if (path.isBlank()) continue
+                    found.add(DownloadZipItem(
+                        path = path,
+                        name = item.optString("name", File(path).name),
+                        size = item.optLong("size"),
+                        modified = item.optLong("modified"),
+                        parent = item.optString("parent", "Download")
+                    ))
                 }
-                walk(root, 0)
-                found.sortByDescending { it.modified }
             } catch (error: Exception) {
                 scanError = error.message ?: "Gagal memindai folder Download"
             }
 
             runOnUiThread {
+                downloadScanInProgress = false
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 list.removeAllViews()
                 if (scanError != null) {
-                    downloadScanStatusText?.text = "Pemindaian gagal. Periksa izin folder Download."
+                    downloadScanStatusText?.text = "Pemindaian Download gagal. Periksa status Shizuku."
                     list.addView(label(scanError!!, 10f, Color.rgb(255, 153, 153), false).apply { setPadding(0, dp(5), 0, dp(5)) })
-                    val reset = catalogMiniButton("IZINKAN ULANG FOLDER DOWNLOAD", false) { chooseDownloadFolder() }
-                    list.addView(reset, params(top = 6))
+                    list.addView(catalogMiniButton("HUBUNGKAN ULANG SHIZUKU", false) { checkShizuku() }, params(top = 6))
+                    runPendingShizukuActions()
                     return@runOnUiThread
                 }
-                downloadScanStatusText?.text = "${found.size} file ZIP ditemukan • pemindaian sampai 4 tingkat folder"
+                downloadScanStatusText?.text = "${found.size} file ZIP ditemukan • $downloadDirectoryPath • hingga 5 tingkat subfolder"
                 if (found.isEmpty()) {
-                    list.addView(label("Belum ada file .zip di folder ini. Simpan ZIP ke Download lalu tekan SCAN ULANG.", 10f, Color.rgb(153, 166, 196), false).apply { setPadding(0, dp(6), 0, dp(4)) })
+                    list.addView(label("Tidak ada file .zip ditemukan. Simpan ZIP ke Download lalu tekan SCAN ULANG.", 10f, Color.rgb(153, 166, 196), false).apply { setPadding(0, dp(6), 0, dp(4)) })
+                    runPendingShizukuActions()
                     return@runOnUiThread
                 }
                 found.forEach { item ->
@@ -1265,22 +1348,28 @@ class MainActivity : Activity() {
                         if (item.modified > 0L) append(" • ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(item.modified))}")
                     }
                     row.addView(label(detail, 9f, Color.rgb(151, 169, 201), false).apply { setPadding(0, dp(4), 0, dp(7)) })
-                    row.addView(catalogMiniButton(
-                        if (selectedDownloadZipUri == item.uri) "✓  ZIP TERPILIH" else "PILIH ZIP INI",
-                        selectedDownloadZipUri == item.uri
-                    ) { selectDownloadZip(item) })
+                    val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                    actions.addView(catalogMiniButton(
+                        if (selectedDownloadZipPath == item.path) "✓ SIMPAN DIPILIH" else "PILIH UNTUK SIMPAN",
+                        selectedDownloadZipPath == item.path
+                    ) { selectDownloadZip(item) }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(4) })
+                    actions.addView(catalogMiniButton("SCAN & EKSTRAK", false) {
+                        openDownloadZipInScanner(item)
+                    }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginStart = dp(4) })
+                    row.addView(actions)
                     list.addView(row, params(top = 7))
                 }
-                if (found.size >= 500) {
-                    list.addView(label("Daftar dibatasi 500 ZIP. Gunakan subfolder terpisah bila file lebih banyak.", 9f, Color.rgb(255, 190, 120), false).apply { setPadding(0, dp(7), 0, 0) })
-                }
+                val truncated = found.size >= 500
+                if (truncated) list.addView(label("Daftar dibatasi 500 ZIP. Gunakan subfolder agar lebih mudah dipindai.", 9f, Color.rgb(255, 190, 120), false).apply { setPadding(0, dp(7), 0, 0) })
+                runPendingShizukuActions()
             }
         }.start()
     }
 
     private fun selectDownloadZip(item: DownloadZipItem) {
-        selectedDownloadZipUri = item.uri
-        selectedSaveSkinUri = item.uri
+        selectedDownloadZipPath = item.path
+        selectedSaveSkinPath = item.path
+        selectedSaveSkinUri = null
         val displaySize = if (item.size > 0L) " • ${formatBytes(item.size)}" else ""
         saveSkinZipInfoText?.text = "ZIP dipilih dari Download: ${item.name}$displaySize"
         if (saveSkinNameInput.text.isNullOrBlank()) {
@@ -1289,14 +1378,26 @@ class MainActivity : Activity() {
         }
         saveSkinButton?.isEnabled = true
         saveSkinButton?.alpha = 1f
-        renderDownloadZipRowsSelection(item.uri)
+        scanDownloadZipFiles()
         Toast.makeText(this, "${item.name} dipilih. Isi detail skin lalu simpan.", Toast.LENGTH_SHORT).show()
     }
 
-    private fun renderDownloadZipRowsSelection(selectedUri: Uri) {
-        // Render ulang daftar setelah pemilihan agar tombol terpilih tampil konsisten.
-        scanDownloadZipFiles()
+    private fun openDownloadZipInScanner(item: DownloadZipItem) {
+        scannerDownloadZipPath = item.path
+        selectedSaveSkinPath = item.path
+        selectedDownloadZipPath = item.path
+        zipUri = Uri.fromFile(File(item.path))
+        zipName = item.name
+        zipNameText.text = zipName
+        selectedFolders.clear()
+        folderContainer.removeAllViews()
+        folderSummary.text = "ZIP Download dipilih • pemindaian otomatis dimulai…"
+        validatorText.text = "Menunggu hasil validasi…"
+        extractButton.isEnabled = false
+        selectPage(3)
+        if (extractService != null) scanZip() else { pendingScan = true; checkShizuku() }
     }
+
 
     private fun chooseSaveSkinZip() {
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -1307,7 +1408,9 @@ class MainActivity : Activity() {
     }
 
     private fun saveSelectedSkinZip() {
-        val source = selectedSaveSkinUri ?: run {
+        val source = selectedSaveSkinUri
+        val sourcePath = selectedSaveSkinPath
+        if (source == null && sourcePath.isNullOrBlank()) {
             Toast.makeText(this, "Pilih file ZIP terlebih dahulu.", Toast.LENGTH_SHORT).show()
             return
         }
@@ -1341,12 +1444,17 @@ class MainActivity : Activity() {
                 tempFile = temp
                 val finalFile = File(directory, "$id.zip")
                 var copied = 0L
-                val input = contentResolver.openInputStream(source) ?: throw IllegalStateException("File ZIP tidak dapat dibaca")
-                input.use { sourceStream ->
+                val sourceStream = if (!sourcePath.isNullOrBlank()) {
+                    val remote = extractService ?: throw IllegalStateException("Layanan Shizuku belum tersambung untuk membaca ZIP Download")
+                    ParcelFileDescriptor.AutoCloseInputStream(remote.openDownloadZip(sourcePath))
+                } else {
+                    contentResolver.openInputStream(source!!) ?: throw IllegalStateException("File ZIP tidak dapat dibaca")
+                }
+                sourceStream.use { input ->
                     FileOutputStream(temp).use { output ->
                         val buffer = ByteArray(64 * 1024)
                         while (true) {
-                            val read = sourceStream.read(buffer)
+                            val read = input.read(buffer)
                             if (read < 0) break
                             if (read == 0) continue
                             copied += read
@@ -1397,6 +1505,8 @@ class MainActivity : Activity() {
                     records.add(0, record)
                     saveSavedSkinRecords(records)
                     selectedSaveSkinUri = null
+                    selectedSaveSkinPath = null
+                    selectedDownloadZipPath = null
                     saveSkinNameInput.setText("")
                     saveSkinImageInput.setText("")
                     saveSkinZipInfoText?.text = "Berhasil disimpan: ${finalFile.name} • ${formatBytes(copied)}"
@@ -1413,7 +1523,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     saveSkinZipInfoText?.text = "Gagal menyimpan: $message"
                     saveSkinButton?.text = "SIMPAN SKIN KE KATALOG"
-                    saveSkinButton?.isEnabled = selectedSaveSkinUri != null
+                    saveSkinButton?.isEnabled = selectedSaveSkinUri != null || !selectedSaveSkinPath.isNullOrBlank()
                     saveSkinButton?.alpha = if (saveSkinButton?.isEnabled == true) 1f else 0.55f
                     addError("Simpan skin ZIP", message)
                     Toast.makeText(this, message, Toast.LENGTH_LONG).show()
@@ -1467,6 +1577,7 @@ class MainActivity : Activity() {
             return
         }
         rememberCatalogSkin(id)
+        scannerDownloadZipPath = null
         zipUri = Uri.fromFile(file)
         zipName = file.name
         zipNameText.text = "${record.optString("title")} • ${file.name}"
@@ -1975,9 +2086,17 @@ class MainActivity : Activity() {
     }
 
     private fun scanZip() {
-        val source = zipUri ?: return
+        val source = zipUri ?: run {
+            setStatus("Pilih ZIP dari tombol PILIH FILE ZIP atau folder Download.", false)
+            return
+        }
         val service = extractService
-        if (service == null) { pendingScan = true; checkShizuku(); return }
+        if (service == null) {
+            pendingScan = true
+            setStatus("Layanan extractor belum siap. Menghubungkan Shizuku…", true)
+            checkShizuku()
+            return
+        }
         scanButton.isEnabled = false
         extractButton.isEnabled = false
         setStatus("Memindai folder dan memvalidasi ZIP…", true)
@@ -1991,6 +2110,7 @@ class MainActivity : Activity() {
                     renderScan(result)
                     scanButton.isEnabled = true
                     setStatus("Scan selesai • ${result.optInt("totalFiles")} file asset ditemukan", true)
+                    runPendingShizukuActions()
                 }
             } catch (e: Exception) {
                 val message = e.message ?: "Format ZIP tidak dikenali"
@@ -2001,6 +2121,7 @@ class MainActivity : Activity() {
                     addError("Validasi ZIP", message)
                     scanButton.isEnabled = true
                     setStatus("Validasi ZIP gagal", false)
+                    runPendingShizukuActions()
                 }
             } finally { try { pfd?.close() } catch (_: Exception) { } }
         }.start()
@@ -2045,7 +2166,14 @@ class MainActivity : Activity() {
 
     private fun previewAndConfirmExtraction() {
         val source = zipUri ?: run { setStatus("Pilih file ZIP terlebih dahulu.", false); return }
-        val service = extractService ?: run { checkShizuku(); return }
+        val service = extractService ?: run {
+            pendingPreview = true
+            extractButton.isEnabled = false
+            scanButton.isEnabled = true
+            setStatus("Menghubungkan layanan Shizuku sebelum preview…", true)
+            checkShizuku()
+            return
+        }
         if (selectedFolders.isEmpty()) { setStatus("Pilih minimal satu folder asset.", false); return }
         if (previewInProgress || isExtracting) return
 
@@ -2073,6 +2201,7 @@ class MainActivity : Activity() {
                     val available = result.optLong("availableBytes")
                     storageStatusText.text = "Kebutuhan: ${formatBytes(required)}  •  Jika skip konflik: ${formatBytes(requiredIfSkipping)}  •  Tersedia: ${if (available > 0) formatBytes(available) else "tidak terdeteksi"}"
                     showPreviewConfirmation(result)
+                    runPendingShizukuActions()
                 }
             } catch (e: Exception) {
                 val message = e.message ?: "Preview gagal dilakukan"
@@ -2085,6 +2214,7 @@ class MainActivity : Activity() {
                     storageStatusText.text = "Storage Checker gagal: $message"
                     setStatus("Preview ekstraksi gagal", false)
                     addError("Preview / Storage Checker", message)
+                    runPendingShizukuActions()
                 }
             } finally {
                 try { pfd?.close() } catch (_: Exception) { }
@@ -2447,7 +2577,15 @@ class MainActivity : Activity() {
 
     private fun startExtraction(overwriteExisting: Boolean) {
         val source = zipUri ?: return
-        val service = extractService ?: run { checkShizuku(); return }
+        val service = extractService ?: run {
+            pendingExtraction = true
+            pendingExtractionOverwrite = overwriteExisting
+            extractButton.isEnabled = false
+            scanButton.isEnabled = true
+            setStatus("Layanan Shizuku terputus. Menghubungkan ulang sebelum ekstraksi…", true)
+            checkShizuku()
+            return
+        }
         if (selectedFolders.isEmpty()) { setStatus("Pilih minimal satu folder.", false); return }
         isExtracting = true
         extractButton.isEnabled = false
@@ -2505,6 +2643,7 @@ class MainActivity : Activity() {
                     scanButton.isEnabled = true
                     setFolderChecksEnabled(true)
                     extractButton.isEnabled = selectedFolders.isNotEmpty()
+                    runPendingShizukuActions()
                 }
             } catch (e: Exception) {
                 val message = e.message ?: e.javaClass.simpleName.ifBlank { "Kesalahan tidak diketahui" }
@@ -2519,6 +2658,7 @@ class MainActivity : Activity() {
                     scanButton.isEnabled = true
                     setFolderChecksEnabled(true)
                     extractButton.isEnabled = selectedFolders.isNotEmpty()
+                    runPendingShizukuActions()
                 }
             } finally {
                 try { countPfd?.close() } catch (_: Exception) { }
@@ -2545,23 +2685,10 @@ class MainActivity : Activity() {
     @Deprecated("Legacy result callback for broad Android compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == pickDownloadFolder && resultCode == RESULT_OK && data?.data != null) {
-            val tree = data.data!!
-            try {
-                val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                if ((flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0) {
-                    throw SecurityException("Pemilih folder tidak memberikan izin baca yang diperlukan.")
-                }
-                contentResolver.takePersistableUriPermission(tree, flags)
-                prefs.edit().putString("download_folder_tree_uri", tree.toString()).apply()
-                selectedDownloadZipUri = null
-                scanDownloadZipFiles()
-                Toast.makeText(this, "Folder tersambung. ZIP akan dipindai otomatis.", Toast.LENGTH_LONG).show()
-            } catch (error: Exception) {
-                downloadScanStatusText?.text = "Izin folder gagal disimpan: ${error.message ?: "akses ditolak"}"
-                Toast.makeText(this, "Tidak bisa menyimpan izin folder. Coba pilih folder Download lagi.", Toast.LENGTH_LONG).show()
-            }
-        } else if (requestCode == pickSaveSkinZip && resultCode == RESULT_OK && data?.data != null) {
+        if (requestCode == pickSaveSkinZip && resultCode == RESULT_OK && data?.data != null) {
+
+            selectedSaveSkinPath = null
+            selectedDownloadZipPath = null
             selectedSaveSkinUri = data.data
             try { contentResolver.takePersistableUriPermission(data.data!!, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
             val name = queryDisplayName(data.data!!) ?: data.data!!.lastPathSegment ?: "File ZIP"
@@ -2570,6 +2697,7 @@ class MainActivity : Activity() {
             saveSkinButton?.isEnabled = true
             saveSkinButton?.alpha = 1f
         } else if (requestCode == pickZip && resultCode == RESULT_OK && data?.data != null) {
+            scannerDownloadZipPath = null
             zipUri = data.data
             try { contentResolver.takePersistableUriPermission(data.data!!, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
             zipName = queryDisplayName(data.data!!) ?: data.data!!.lastPathSegment ?: "File ZIP"
@@ -2583,6 +2711,11 @@ class MainActivity : Activity() {
     }
 
     private fun openZipFileDescriptor(uri: Uri): ParcelFileDescriptor? {
+        val downloadPath = scannerDownloadZipPath
+        if (!downloadPath.isNullOrBlank() && uri.scheme == "file" && uri.path == downloadPath) {
+            val remote = extractService ?: throw IllegalStateException("Layanan Shizuku belum siap untuk membuka ZIP Download")
+            return remote.openDownloadZip(downloadPath)
+        }
         return if (uri.scheme == "file") {
             val path = uri.path ?: throw IllegalArgumentException("Path ZIP lokal tidak valid")
             ParcelFileDescriptor.open(File(path), ParcelFileDescriptor.MODE_READ_ONLY)
@@ -2607,18 +2740,77 @@ class MainActivity : Activity() {
         } catch (_: Exception) { -1L } finally { cursor?.close() }
     }
 
+    private fun runPendingShizukuActions() {
+        when {
+            pendingExtraction -> {
+                val overwrite = pendingExtractionOverwrite
+                pendingExtraction = false
+                startExtraction(overwrite)
+            }
+            pendingPreview -> {
+                pendingPreview = false
+                previewAndConfirmExtraction()
+            }
+            pendingScan -> {
+                pendingScan = false
+                scanZip()
+            }
+            pendingDownloadScan -> {
+                pendingDownloadScan = false
+                scanDownloadZipFiles()
+            }
+        }
+    }
+
     private fun checkShizuku() {
         try {
-            if (!Shizuku.pingBinder()) { setStatus("Shizuku belum aktif. Aktifkan Shizuku lalu coba lagi.", false); return }
-            if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) bindExtractService()
-            else Shizuku.requestPermission(permissionRequest)
-        } catch (e: Exception) { setStatus("Shizuku belum siap: ${e.message}", false) }
+            if (!Shizuku.pingBinder()) {
+                extractService = null
+                isBinding = false
+                permissionRequestInFlight = false
+                mainHandler.removeCallbacks(bindTimeout)
+                setStatus("Shizuku Manager belum tersambung. Jalankan Shizuku terlebih dahulu.", false)
+                restoreScannerControls()
+                return
+            }
+            val existing = extractService
+            if (existing != null && existing.asBinder().isBinderAlive) {
+                isBinding = false
+                setStatus("Shizuku aktif • layanan extractor siap", true)
+                runPendingShizukuActions()
+                return
+            }
+            extractService = null
+            if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
+                bindExtractService()
+            } else if (!permissionRequestInFlight) {
+                permissionRequestInFlight = true
+                setStatus("Shizuku aktif • menunggu izin Ryuza Official Script…", true)
+                Shizuku.requestPermission(permissionRequest)
+            }
+        } catch (e: Exception) {
+            permissionRequestInFlight = false
+            setStatus("Shizuku belum siap: ${e.message ?: e.javaClass.simpleName}", false)
+            restoreScannerControls()
+        }
     }
 
     private fun bindExtractService() {
-        if (extractService != null || isBinding) return
-        try { isBinding = true; setStatus("Menghubungkan layanan Shizuku…", true); Shizuku.bindUserService(serviceArgs, serviceConnection) }
-        catch (e: Exception) { isBinding = false; setStatus("Gagal menghubungkan Shizuku: ${e.message}", false) }
+        val existing = extractService
+        if (existing != null && existing.asBinder().isBinderAlive) return
+        if (isBinding) return
+        try {
+            isBinding = true
+            setStatus("Shizuku aktif • memulai layanan extractor…", true)
+            mainHandler.removeCallbacks(bindTimeout)
+            Shizuku.bindUserService(serviceArgs, serviceConnection)
+            mainHandler.postDelayed(bindTimeout, 12_000L)
+        } catch (e: Exception) {
+            isBinding = false
+            mainHandler.removeCallbacks(bindTimeout)
+            setStatus("Gagal memulai layanan extractor Shizuku: ${e.message ?: e.javaClass.simpleName}", false)
+            restoreScannerControls()
+        }
     }
 
     private fun addHistory(file: String, result: String) {
@@ -2820,6 +3012,7 @@ class MainActivity : Activity() {
     }
 
     private fun setStatus(message: String, success: Boolean) {
+        if (!::statusText.isInitialized) return
         statusText.text = message
         statusText.setTextColor(if (success) Color.rgb(180, 231, 211) else Color.rgb(255, 171, 158))
     }

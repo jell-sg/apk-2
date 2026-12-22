@@ -7,8 +7,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.util.Locale
+import java.util.ArrayDeque
 import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
 
@@ -19,6 +21,76 @@ class ExtractUserService : IExtractService.Stub() {
     private val categories = setOf("art", "audio", "ui")
     private val maxEntries = 100_000
     private val maxBytes = 2L * 1024L * 1024L * 1024L
+    private val downloadDirectory = File("/storage/emulated/0/Download").canonicalFile
+    private val maxDownloadZipResults = 500
+    private val maxDownloadScanDepth = 5
+
+    /** List ZIP archives in the public Download folder using the Shizuku shell identity. */
+    override fun listDownloadZipFiles(directoryPath: String): String {
+        val requested = File(directoryPath).canonicalFile
+        if (requested.path != downloadDirectory.path) {
+            throw SecurityException("Pemindaian hanya diizinkan pada /storage/emulated/0/Download.")
+        }
+        if (!downloadDirectory.exists() || !downloadDirectory.isDirectory || !downloadDirectory.canRead()) {
+            throw IOException("Folder /storage/emulated/0/Download tidak dapat dibaca oleh layanan Shizuku.")
+        }
+
+        data class PendingFolder(val folder: File, val depth: Int)
+        val queue = ArrayDeque<PendingFolder>()
+        val visited = HashSet<String>()
+        val results = JSONArray()
+        queue.add(PendingFolder(downloadDirectory, 0))
+
+        while (queue.isNotEmpty() && results.length() < maxDownloadZipResults) {
+            val current = queue.removeFirst()
+            val canonicalFolder = try { current.folder.canonicalFile } catch (_: Exception) { continue }
+            val canonicalPath = canonicalFolder.path
+            if (canonicalPath != downloadDirectory.path && !canonicalPath.startsWith(downloadDirectory.path + File.separator)) continue
+            if (!visited.add(canonicalPath)) continue
+
+            val children = canonicalFolder.listFiles() ?: continue
+            for (child in children) {
+                if (results.length() >= maxDownloadZipResults) break
+                val safeChild = try { child.canonicalFile } catch (_: Exception) { continue }
+                val childPath = safeChild.path
+                if (childPath != downloadDirectory.path && !childPath.startsWith(downloadDirectory.path + File.separator)) continue
+                if (safeChild.isDirectory) {
+                    if (current.depth < maxDownloadScanDepth) queue.add(PendingFolder(safeChild, current.depth + 1))
+                } else if (safeChild.isFile && safeChild.name.lowercase(Locale.ROOT).endsWith(".zip") && safeChild.canRead()) {
+                    results.put(JSONObject()
+                        .put("path", safeChild.path)
+                        .put("name", safeChild.name)
+                        .put("size", safeChild.length())
+                        .put("modified", safeChild.lastModified())
+                        .put("parent", safeChild.parentFile?.name ?: "Download"))
+                }
+            }
+        }
+
+        // Sort newest first without depending on a JSON library outside Android.
+        val sorted = (0 until results.length()).map { results.getJSONObject(it) }
+            .sortedByDescending { it.optLong("modified") }
+        val output = JSONArray()
+        sorted.forEach { output.put(it) }
+        return JSONObject()
+            .put("directory", downloadDirectory.path)
+            .put("count", output.length())
+            .put("truncated", output.length() >= maxDownloadZipResults)
+            .put("files", output)
+            .toString()
+    }
+
+    /** Return a read-only descriptor only for a ZIP physically inside the Download folder. */
+    override fun openDownloadZip(filePath: String): ParcelFileDescriptor {
+        val file = File(filePath).canonicalFile
+        val prefix = downloadDirectory.path + File.separator
+        if (!file.path.startsWith(prefix)) throw SecurityException("File ZIP berada di luar folder Download.")
+        if (!file.isFile || !file.name.lowercase(Locale.ROOT).endsWith(".zip") || !file.canRead()) {
+            throw FileNotFoundException("File ZIP tidak ditemukan atau tidak dapat dibaca.")
+        }
+        if (file.length() <= 0L) throw IOException("File ZIP kosong.")
+        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    }
 
     private fun zipStream(fd: ParcelFileDescriptor): ZipInputStream =
         ZipInputStream(ParcelFileDescriptor.AutoCloseInputStream(fd).buffered())

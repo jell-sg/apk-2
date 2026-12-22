@@ -1,4 +1,4 @@
-# Ryuza Official Script v2.1.2 — Kotlin Compile Fix
+# Ryuza Official Script v2.1.5 — Shizuku & Extractor Reliability Fix
 
 Aplikasi Android untuk memindai dan mengekstrak folder asset dari ZIP ke lokasi Mobile Legends melalui Shizuku.
 
@@ -31,7 +31,7 @@ Seluruh katalog dan dialog interaktif berjalan sebagai komponen Android Kotlin; 
 - ZIP Validator, Folder Preview, Safe Replace, Storage Checker, dan Live Progress.
 - Riwayat ekstraksi, error report, notifikasi, dan haptic feedback.
 - Ikon aplikasi dan maskot Ryuza.
-- Simpan Skin: otomatis memindai file ZIP pada folder Download dan subfolder hingga 4 tingkat setelah izin folder diberikan sekali melalui Android Storage Access Framework; pengguna dapat memilih ZIP langsung dari daftar, lalu salin ke penyimpanan privat aplikasi, validasi direktori ZIP, simpan metadata lokal, dan tampilkan entri tersebut di katalog. ZIP tersimpan dapat dipilih ulang untuk scan/ekstraksi.
+- Simpan Skin: memindai file ZIP di `/storage/emulated/0/Download` dan subfolder melalui Shizuku UserService, tanpa pemilih folder SAF. Pengguna memilih ZIP dari daftar, lalu ZIP disalin ke penyimpanan privat aplikasi, divalidasi, disimpan bersama metadata lokal, dan ditampilkan di katalog. ZIP tersimpan dapat dipilih ulang untuk scan/ekstraksi.
 - Pemindaian dibatasi 500 file ZIP per proses. Tombol Scan Ulang tersedia untuk memperbarui daftar setelah file ZIP baru diunduh. Pemilihan ZIP manual tetap tersedia untuk lokasi lain.
 - Katalog pribadi: nama skin, kategori, cover URL opsional, ukuran arsip, folder asset yang terdeteksi, tombol scan & ekstrak, favorit, bagikan, dan hapus.
 - Bottom navigation tujuh tab dengan horizontal scroll pada layar sempit.
@@ -85,19 +85,9 @@ This remains a no-Cloud-Functions Firebase Auth + Realtime Database design. It h
 - Cover image URLs are optional and are fetched only for catalog display; the ZIP itself remains local.
 
 
-## v2.1.1 — Auto Scan ZIP di Download
-1. Buka tab **Simpan Skin**.
-2. Pertama kali, tekan **Izinkan Akses Folder Download** dan pilih folder `Download` melalui pemilih folder Android.
-3. Setelah izin disimpan, APK otomatis memindai file `.zip` pada folder tersebut dan subfoldernya setiap kali tab dibuka.
-4. Tekan **Pilih ZIP Ini**, isi kategori/cover bila perlu, lalu tekan **Simpan Skin ke Katalog**.
-5. Tombol **Pilih Manual** tetap tersedia untuk file di lokasi lain.
+## Auto Scan ZIP in Downloads (v2.1.1 onward)
 
-Akses folder menggunakan Storage Access Framework (izin satu kali); aplikasi tidak meminta akses seluruh penyimpanan. Pemindaian dibatasi maksimal 500 file ZIP dan kedalaman 4 tingkat subfolder.
-
-
-## Auto Scan ZIP in Downloads (v2.1.1)
-
-Android membatasi akses aplikasi ke folder Download milik pengguna. Pada pemakaian pertama, buka tab **Simpan Skin**, tekan **Izinkan Akses Folder Download**, lalu pilih folder `Download` di pemilih folder Android. Izin baca tree disimpan secara persisten. Setelah itu daftar ZIP dipindai otomatis saat tab Simpan Skin dibuka, termasuk subfolder hingga 4 tingkat. Tekan **Pilih ZIP Ini** untuk memasukkan file ke form Simpan Skin. Gunakan **Scan Ulang** setelah mengunduh arsip baru, atau **Pilih Manual** untuk file di lokasi lain. Aplikasi tidak meminta akses seluruh penyimpanan.
+Tab **Simpan Skin** memindai `/storage/emulated/0/Download` dan subfolder melalui Shizuku UserService. Daftar otomatis diperbarui saat tab dibuka; tombol **Scan Ulang** dapat dipakai setelah mengunduh ZIP baru. Pengguna dapat memilih ZIP untuk disimpan ke katalog atau langsung membukanya di Scanner. Pemindaian dibatasi 500 ZIP dan kedalaman 5 tingkat. Tombol **Pilih Manual** tetap tersedia untuk file dari lokasi lain. Tidak memerlukan izin SAF untuk folder Download; Shizuku harus tersambung.
 
 
 ## v2.1.2 — Bottom navigation Kotlin compile fix
@@ -105,3 +95,25 @@ Android membatasi akses aplikasi ke folder Download milik pengguna. Pada pemakai
 - Corrected the `HorizontalScrollView` fill-viewport property to `isFillViewport`.
 - Replaced the invalid `HorizontalScrollView.LayoutParams` reference with `FrameLayout.LayoutParams` for its child container.
 - Kept the seven-item horizontally scrollable bottom navigation and all v2.1.1 ZIP scanner functionality.
+
+
+## v2.1.4 — Shizuku & Download Scanner
+
+- Shizuku server connected and extractor UserService readiness are now shown separately.
+- If a scan, preview, or extraction action is tapped while UserService is connecting, the action is queued and resumed after connection.
+- Download ZIP scanning now uses the Shizuku UserService to scan `/storage/emulated/0/Download` and subfolders (up to depth 5; maximum 500 ZIP files), avoiding the restricted Android 11+ SAF folder-tree flow.
+- Choose a ZIP to save it into the personal skin library or directly open it in Scanner.
+- Target extraction remains `/storage/emulated/0/Android/data/com.mobile.legends/files/dragon2017/assets`.
+- Build with GitHub Actions; a local Gradle/Android SDK build has not been run in this workspace.
+
+
+## v2.1.5 — Shizuku & Extract Controls
+
+- Menambahkan pemulihan status tombol Scan/Extract jika izin Shizuku ditolak, service binder terputus, binding mati, binding timeout, atau proses binding melempar error.
+- Menambahkan tombol **Scan ZIP di Folder Download** langsung dari halaman Scanner.
+- Menambahkan guard agar permintaan scan Download tidak berjalan ganda ketika tab dibuka berulang kali.
+- Menyelesaikan antrean aksi setelah hasil scan Download kosong, agar aksi Shizuku lain yang tertunda tidak tertahan.
+- Memperjelas pesan saat tidak ada ZIP dipilih atau service Shizuku belum siap.
+- Menaikkan versi aplikasi ke 2.1.5 dan versi UserService ke 22 agar service lama direstart.
+
+Folder pemindaian: `/storage/emulated/0/Download` (termasuk subfolder hingga kedalaman 5, maksimal 500 file ZIP). Folder ekstraksi tetap `/storage/emulated/0/Android/data/com.mobile.legends/files/dragon2017/assets`.
