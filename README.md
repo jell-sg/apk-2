@@ -1,4 +1,8 @@
-# Ryuza Official Script v2.1.8 — ZIP Error Recovery Help
+# Ryuza Official Script v2.2.0
+
+Animated success/failure result popups are added for ZIP scanning, validation, preview errors, and script installation.
+
+# Ryuza Official Script v2.1.9 — Live Users & Serial Key Monitoring
 
 Aplikasi Android untuk memindai dan mengekstrak folder asset dari ZIP ke lokasi Mobile Legends melalui Shizuku.
 
@@ -137,3 +141,12 @@ Folder pemindaian: `/storage/emulated/0/Download` (termasuk subfolder hingga ked
 - Added per-entry decompression errors that include the entry name and compression method.
 - Bumped the Shizuku UserService generation to 23 to ensure the updated ZIP reader is loaded.
 - Password-encrypted archives and unsupported compression methods may still require an extended ZIP library.
+
+
+## Live pengguna & serial key (v2.1.9)
+
+- Selama aplikasi berada di depan layar dan serial key terverifikasi, APK mengirim heartbeat ke `/presence/{authUid}/{sessionId}` setiap 45 detik. Saat aplikasi masuk background, status ditandai offline.
+- Admin dashboard menampilkan jumlah akun serial key unik yang online, total serial key aktif, total pemegang serial key yang tercatat, dan daftar pengguna online dengan nama serta 4 karakter akhir key yang disamarkan. Satu key yang dipakai di beberapa perangkat dihitung sebagai satu akun; jumlah sesi/perangkat ditampilkan pada daftar.
+- Pengguna dianggap online bila heartbeat terakhir berumur maksimal 90 detik. Setelah force-stop, perangkat mati, atau koneksi hilang, status akan hilang otomatis setelah jendela tersebut.
+- Data presence tidak menyimpan serial key asli. Tiap akun hanya dapat menulis sesi miliknya sendiri; pembacaan seluruh daftar presence hanya untuk admin.
+- **Penting:** publikasikan `database.rules.json` terbaru di Firebase Console → Realtime Database → Rules dan deploy Hosting admin page agar statistik dapat berfungsi.

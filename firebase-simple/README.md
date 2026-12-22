@@ -9,6 +9,7 @@ This version avoids Cloud Functions and Firestore. It uses Firebase Authenticati
 3. The admin page writes a license record under `/licenses/{authUid}` with `active`, `expiresAtMs`, `label`, and `keyLast4`.
 4. The APK derives the same credentials from the entered serial, signs in to Firebase Auth, and reads only `/licenses/{itsOwnUid}`.
 5. The APK opens only when that record exists, is active, and its expiry is still in the future. It rechecks while the app remains open.
+6. While the app is in the foreground, the APK writes a heartbeat to `/presence/{authUid}/{sessionId}` every 45 seconds. The app marks it offline on background; the admin page treats heartbeats older than 90 seconds as offline.
 
 No Cloud Functions, service account, Firestore, or Blaze plan for Functions is needed.
 
@@ -32,7 +33,7 @@ No Cloud Functions, service account, Firestore, or Blaze plan for Functions is n
 
    The same setup is included in `Ryuza-Admin-UID-Setup.json`. Import that file's content **inside the `/admins` node only**. Do not import it at the database root because that could replace existing database data.
 
-6. Publish `database.rules.json` in Realtime Database → Rules. It lets an admin read/write the license list, while a license account can read only its own license record. Normal users cannot write license data.
+6. Publish the current `database.rules.json` in Realtime Database → Rules. It lets an admin read/write the license list and read presence data. A valid licence account can write only its own presence session and read only its own licence record; normal users cannot read the global presence list or write licence data.
 
 ## Publish the HTML admin page
 
@@ -74,6 +75,11 @@ licenses/
     expiresAtMs: 1799999999000
     createdAtMs: 1797000000000
     updatedAtMs: 1797000000000
+presence/
+  LICENSE_AUTH_UID/
+    INSTALL_SESSION_ID/
+      online: true
+      lastSeenAtMs: 1797000000000  // resolved by Firebase server timestamp
 ```
 
 The serial itself is not stored in the database. The APK and admin page derive the same Firebase Auth credentials from the manually chosen key.
@@ -92,3 +98,10 @@ The serial itself is not stored in the database. The APK and admin page derive t
 Publish the latest `database.rules.json`. Normal licence accounts can read their own record only when `active === true` and `expiresAtMs > now` (Firebase server time). Admins retain access to the full `/licenses` node. Newly-created keys in the admin page must be at least 20 characters and contain a mix of letters and digits. The APK encrypts cached serial/refresh-token values with Android Keystore and checks expiry against Firebase response time.
 
 This no-Functions approach is only a hardening layer, not absolute anti-tamper protection. A patched local APK can skip an in-app gate; true enforcement needs a trusted server-side validator and attestation such as App Check/Play Integrity.
+
+
+## Live usage statistics (v2.1.9)
+
+The admin dashboard subscribes to `/presence` and `/licenses` in realtime. It displays unique serial-key accounts with a fresh heartbeat (90-second window), the count of active/unexpired license records, the total number of stored licence accounts, and a masked live-user list. One serial key used on multiple devices is counted as one account, with its session count shown in the list. The APK sends heartbeat updates every 45 seconds only while foregrounded. Stale presence records may remain in the database but are not counted as online.
+
+The `presence` rules are intentionally restricted: a valid user account may write only under its own auth UID; only an admin may read the full presence tree. Deploy the supplied `database.rules.json` before expecting live statistics.

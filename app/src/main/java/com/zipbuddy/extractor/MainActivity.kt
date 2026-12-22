@@ -27,6 +27,7 @@ import android.provider.Settings
 import android.graphics.BitmapFactory
 import android.graphics.Bitmap
 import android.util.LruCache
+import android.util.Log
 import android.util.Base64
 import android.graphics.Color
 import android.graphics.Typeface
@@ -58,6 +59,7 @@ import javax.crypto.spec.GCMParameterSpec
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
@@ -101,10 +103,28 @@ class MainActivity : Activity() {
     private val firebaseDatabaseUrl = "https://skinml-8871f.firebaseio.com"
     private val licensePrefs by lazy { getSharedPreferences("ryuza_license", MODE_PRIVATE) }
     private val licenseKeyAlias = "ryuza_license_storage_v1"
+    private val presenceSessionId: String by lazy {
+        licensePrefs.getString("presence_session_id", null)?.takeIf { it.isNotBlank() }
+            ?: UUID.randomUUID().toString().replace("-", "").also {
+                licensePrefs.edit().putString("presence_session_id", it).apply()
+            }
+    }
+    private val presenceExecutor = Executors.newSingleThreadExecutor()
+    @Volatile private var activeLicenseUid: String? = null
+    @Volatile private var activeLicenseIdToken: String? = null
+    @Volatile private var activityInForeground = false
     @Volatile private var lastFirebaseServerDateMs = 0L
     @Volatile private var licenseVerified = false
     @Volatile private var licenseCheckInProgress = false
     private var lastLicenseCheckAt = 0L
+    private val presenceHeartbeat = object : Runnable {
+        override fun run() {
+            if (licenseVerified && activityInForeground) {
+                queuePresenceUpdate(true)
+                mainHandler.postDelayed(this, 45_000L)
+            }
+        }
+    }
     private val periodicLicenseCheck = object : Runnable {
         override fun run() {
             if (licenseVerified && !licenseCheckInProgress) {
@@ -134,6 +154,7 @@ class MainActivity : Activity() {
     private var pendingNotification: Pair<String, String>? = null
     private var previewInProgress = false
     private var progressDialog: Dialog? = null
+    private var resultPopupDialog: Dialog? = null
     private var progressPopupBar: ProgressBar? = null
     private var progressPopupPercent: TextView? = null
     private var progressPopupDetail: TextView? = null
@@ -290,23 +311,30 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         stopHomeLogoAnimations()
+        mainHandler.removeCallbacks(presenceHeartbeat)
+        if (licenseVerified) queuePresenceUpdate(false)
         mainHandler.removeCallbacksAndMessages(null)
         try { catalogImageExecutor.shutdownNow() } catch (_: Exception) { }
         progressDialog?.dismiss()
         progressDialog = null
+        resultPopupDialog?.dismiss()
+        resultPopupDialog = null
         Shizuku.removeRequestPermissionResultListener(permissionListener)
         Shizuku.removeBinderReceivedListener(binderReceivedListener)
         Shizuku.removeBinderDeadListener(binderDeadListener)
         mainHandler.removeCallbacks(bindTimeout)
         try { Shizuku.unbindUserService(serviceArgs, serviceConnection, false) } catch (_: Exception) { }
+        try { presenceExecutor.shutdown() } catch (_: Exception) { }
         super.onDestroy()
     }
 
 
     override fun onResume() {
         super.onResume()
+        activityInForeground = true
         applyImmersiveMode()
         if (::pageHost.isInitialized && selectedPage == 0) startHomeLogoAnimations()
+        if (licenseVerified) startPresenceHeartbeat()
         val savedSerial = readLicenseSecret("serial").orEmpty()
         if (licenseVerified && savedSerial.isNotBlank() && !licenseCheckInProgress &&
             SystemClock.elapsedRealtime() - lastLicenseCheckAt > 60_000L) {
@@ -316,6 +344,9 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        activityInForeground = false
+        mainHandler.removeCallbacks(presenceHeartbeat)
+        if (licenseVerified) queuePresenceUpdate(false)
         stopHomeLogoAnimations()
         super.onPause()
     }
@@ -468,22 +499,29 @@ class MainActivity : Activity() {
                 writeLicenseSecret("simple_auth_serial", serial)
                 writeLicenseSecret("simple_auth_uid", uid)
                 licensePrefs.edit().remove("expiresAtMs").apply()
+                activeLicenseUid = uid
+                activeLicenseIdToken = idToken
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     licenseCheckInProgress = false
                     licenseVerified = true
                     lastLicenseCheckAt = SystemClock.elapsedRealtime()
                     setLicenseBusy(false)
+                    if (activityInForeground) startPresenceHeartbeat()
                     if (!appWasAlreadyOpen) openLicensedApp()
                     mainHandler.removeCallbacks(periodicLicenseCheck)
                     mainHandler.postDelayed(periodicLicenseCheck, 60_000L)
                 }
             } catch (error: Exception) {
+                queuePresenceUpdate(false)
+                activeLicenseUid = null
+                activeLicenseIdToken = null
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     licenseCheckInProgress = false
                     licenseVerified = false
                     mainHandler.removeCallbacks(periodicLicenseCheck)
+                    mainHandler.removeCallbacks(presenceHeartbeat)
                     setLicenseBusy(false)
                     val message = readableLicenseError(error.message)
                     if (appWasAlreadyOpen) showLicenseGate(serial)
@@ -606,6 +644,63 @@ class MainActivity : Activity() {
             throw IllegalStateException("LICENSE_NOT_FOUND")
         }
         return Triple(idToken, uid, refreshToken)
+    }
+
+    /** Start a foreground heartbeat so the admin dashboard can count currently-online licence users. */
+    private fun startPresenceHeartbeat() {
+        mainHandler.removeCallbacks(presenceHeartbeat)
+        if (!licenseVerified || !activityInForeground) return
+        queuePresenceUpdate(true)
+        mainHandler.postDelayed(presenceHeartbeat, 45_000L)
+    }
+
+    /** Presence writes are best-effort; a monitoring failure must never block ZIP extraction. */
+    private fun queuePresenceUpdate(online: Boolean) {
+        val uid = activeLicenseUid ?: return
+        val idToken = activeLicenseIdToken ?: return
+        val sessionId = presenceSessionId
+        try {
+            presenceExecutor.execute {
+                try {
+                    firebaseWritePresence(uid, sessionId, idToken, online)
+                } catch (error: Exception) {
+                    Log.w("RyuzaPresence", "Presence update failed (online=$online)", error)
+                }
+            }
+        } catch (error: Exception) {
+            Log.w("RyuzaPresence", "Presence executor is unavailable", error)
+        }
+    }
+
+    /** Writes only the current user's session. Firebase resolves .sv timestamp on the server. */
+    private fun firebaseWritePresence(uid: String, sessionId: String, idToken: String, online: Boolean) {
+        val encodedUid = java.net.URLEncoder.encode(uid, "UTF-8")
+        val encodedSession = java.net.URLEncoder.encode(sessionId, "UTF-8")
+        val encodedToken = java.net.URLEncoder.encode(idToken, "UTF-8")
+        val endpoint = "$firebaseDatabaseUrl/presence/$encodedUid/$encodedSession.json?auth=$encodedToken"
+        val body = JSONObject()
+            .put("online", online)
+            .put("lastSeenAtMs", JSONObject().put(".sv", "timestamp"))
+        var connection: HttpURLConnection? = null
+        try {
+            connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                requestMethod = "PUT"
+                connectTimeout = 8000
+                readTimeout = 10000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setRequestProperty("Accept", "application/json")
+            }
+            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            val status = connection.responseCode
+            if (status !in 200..299) {
+                val raw = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                throw IllegalStateException("Firebase presence HTTP $status: ${raw.take(160)}")
+            }
+            connection.inputStream?.close()
+        } finally {
+            connection?.disconnect()
+        }
     }
 
     private fun firebaseGet(endpoint: String, bearerToken: String): JSONObject {
@@ -1221,12 +1316,14 @@ class MainActivity : Activity() {
                     downloadScanStatusText?.text = "Pemindaian Download gagal. Periksa status Shizuku."
                     list.addView(label(scanError!!, 10f, Color.rgb(255, 153, 153), false).apply { setPadding(0, dp(5), 0, dp(5)) })
                     list.addView(catalogMiniButton("HUBUNGKAN ULANG SHIZUKU", false) { checkShizuku() }, params(top = 6))
+                    showAnimatedResultPopup(false, "SCAN DOWNLOAD GAGAL", "Ryuza tidak dapat membaca daftar ZIP di folder Download.", scanError.orEmpty())
                     runPendingShizukuActions()
                     return@runOnUiThread
                 }
                 downloadScanStatusText?.text = "${found.size} file ZIP ditemukan • $downloadDirectoryPath • hingga 5 tingkat subfolder"
                 if (found.isEmpty()) {
                     list.addView(label("Tidak ada file .zip ditemukan. Letakkan ZIP di Download lalu tekan SCAN ULANG.", 10f, Color.rgb(153, 166, 196), false).apply { setPadding(0, dp(6), 0, dp(4)) })
+                    showAnimatedResultPopup(false, "ZIP TIDAK DITEMUKAN", "Pemindaian folder Download selesai, tetapi belum ada file ZIP yang ditemukan.", downloadDirectoryPath)
                     runPendingShizukuActions()
                     return@runOnUiThread
                 }
@@ -1250,6 +1347,7 @@ class MainActivity : Activity() {
                 }
                 val truncated = found.size >= 500
                 if (truncated) list.addView(label("Daftar dibatasi 500 ZIP. Gunakan subfolder agar lebih mudah dipindai.", 9f, Color.rgb(255, 190, 120), false).apply { setPadding(0, dp(7), 0, 0) })
+                showAnimatedResultPopup(true, "SCAN SELESAI", "Berhasil menemukan ${found.size} file ZIP di folder Download.", if (truncated) "Daftar ditampilkan hingga 500 ZIP.\n$downloadDirectoryPath" else downloadDirectoryPath)
                 runPendingShizukuActions()
             }
         }.start()
@@ -1761,6 +1859,14 @@ class MainActivity : Activity() {
                     renderScan(result)
                     scanButton.isEnabled = true
                     setStatus("Scan selesai • ${result.optInt("totalFiles")} file asset ditemukan", true)
+                    if (!pendingDownloadInstallAfterScan) {
+                        val assetCount = result.optInt("totalFiles")
+                        if (assetCount > 0) {
+                            showAnimatedResultPopup(true, "ZIP BERHASIL DIBACA", "Validasi selesai. Ditemukan $assetCount file asset yang didukung.", "${result.optInt("entries")} item arsip diperiksa.")
+                        } else {
+                            showAnimatedResultPopup(false, "ASSET TIDAK DITEMUKAN", "ZIP berhasil dibaca, tetapi tidak berisi folder asset yang didukung Ryuza.", "Pastikan arsip memuat folder Art, Audio, UI, atau pack gabungan yang didukung.")
+                        }
+                    }
                     if (pendingDownloadInstallAfterScan) {
                         pendingDownloadInstallAfterScan = false
                         if (selectedFolders.isNotEmpty()) {
@@ -1768,6 +1874,7 @@ class MainActivity : Activity() {
                             previewAndConfirmExtraction()
                         } else {
                             autoInstallFromDownload = false
+                            showAnimatedResultPopup(false, "ASSET TIDAK DITEMUKAN", "ZIP berhasil dibuka, tetapi tidak ditemukan folder asset yang bisa dipasang.", "Pastikan isi ZIP memuat folder Art, Audio, UI, atau pack gabungan yang didukung.")
                             Toast.makeText(this, "ZIP tidak berisi folder asset yang didukung.", Toast.LENGTH_LONG).show()
                         }
                     }
@@ -1783,6 +1890,7 @@ class MainActivity : Activity() {
                     folderContainer.removeAllViews(); extractButton.isEnabled = false
                     addError("Validasi ZIP", message)
                     if (isLikelyZipReadError(message)) showZipRepairInstructions(message)
+                    else showAnimatedResultPopup(false, "VALIDASI ZIP GAGAL", "Ryuza tidak dapat menyelesaikan pemeriksaan arsip.", message)
                     scanButton.isEnabled = true
                     setStatus("Validasi ZIP gagal", false)
                     runPendingShizukuActions()
@@ -1887,6 +1995,7 @@ class MainActivity : Activity() {
                     setStatus("Preview ekstraksi gagal", false)
                     addError("Preview / Storage Checker", message)
                     if (isLikelyZipReadError(message)) showZipRepairInstructions(message)
+                    else showAnimatedResultPopup(false, "PEMERIKSAAN GAGAL", "Ryuza tidak dapat menyiapkan preview pemasangan script.", message)
                     runPendingShizukuActions()
                 }
             } finally {
@@ -2081,6 +2190,11 @@ class MainActivity : Activity() {
         dialog.window?.setLayout(width, height)
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         applyImmersiveToWindow(dialog.window)
+        panel.alpha = 0.94f
+        panel.scaleX = 0.97f
+        panel.scaleY = 0.97f
+        panel.animate().alpha(1f).scaleX(1f).scaleY(1f)
+            .setDuration(220).setInterpolator(DecelerateInterpolator()).start()
         setStatus("Preview siap • $files file • ${if (conflicts > 0) "$conflicts konflik ditemukan" else "tidak ada konflik"}", true)
     }
 
@@ -2106,13 +2220,7 @@ class MainActivity : Activity() {
             else preview.optLong("requiredBytesIfSkipping", preview.optLong("requiredBytes"))
         if (available > 0 && needed > available) {
             setStatus("Ruang penyimpanan tidak mencukupi", false)
-            val warning = AlertDialog.Builder(this)
-                .setTitle("Penyimpanan tidak cukup")
-                .setMessage("Pilihan ini membutuhkan sekitar ${formatBytes(needed)}, sedangkan ruang tersedia hanya ${formatBytes(available)}. Kosongkan penyimpanan lalu coba lagi.")
-                .setPositiveButton("MENGERTI", null)
-                .create()
-            warning.show()
-            applyImmersiveToWindow(warning.window)
+            showAnimatedResultPopup(false, "PENYIMPANAN TIDAK CUKUP", "Pemasangan dibatalkan agar file game tidak terpasang setengah jalan.", "Dibutuhkan: ${formatBytes(needed)}\nTersedia: ${formatBytes(available)}\nKosongkan penyimpanan lalu coba lagi.")
             return
         }
         if (available <= 0) {
@@ -2236,6 +2344,12 @@ class MainActivity : Activity() {
             progressPopupStatus?.text = "Ekstraksi tidak selesai"
             progressPopupDetail?.text = detail.take(150)
         }
+        progressPopupIcon?.animate()?.cancel()
+        progressPopupIcon?.animate()?.scaleX(1.22f)?.scaleY(1.22f)?.setDuration(180)?.withEndAction {
+            progressPopupIcon?.animate()?.scaleX(1f)?.scaleY(1f)?.setDuration(180)?.start()
+        }?.start()
+
+        // Leave the progress card visible briefly, then show a dedicated animated result popup.
         mainHandler.postDelayed({
             progressDialog?.dismiss()
             progressDialog = null
@@ -2245,7 +2359,15 @@ class MainActivity : Activity() {
             progressPopupStatus = null
             progressPopupIcon = null
             applyImmersiveMode()
-        }, 2300L)
+            if (isFinishing || isDestroyed) return@postDelayed
+            if (!success && isLikelyZipReadError(detail)) {
+                showZipRepairInstructions(detail)
+            } else if (success) {
+                showAnimatedResultPopup(true, "PEMASANGAN BERHASIL", "Script berhasil dipasang ke folder assets Mobile Legends.", detail)
+            } else {
+                showAnimatedResultPopup(false, "PEMASANGAN GAGAL", "Ryuza tidak dapat menyelesaikan pemasangan script.", detail)
+            }
+        }, 850L)
     }
 
     private fun startExtraction(overwriteExisting: Boolean) {
@@ -2326,8 +2448,7 @@ class MainActivity : Activity() {
                     finishExtractionProgressPopup(false, message)
                     setStatus("Ekstraksi gagal", false)
                     addError("Ekstraksi", message)
-                    if (isLikelyZipReadError(message)) showZipRepairInstructions(message)
-                    else showFinishedNotification("Ekstraksi gagal", message)
+                    if (!isLikelyZipReadError(message)) showFinishedNotification("Ekstraksi gagal", message)
                     isExtracting = false
                     scanButton.isEnabled = true
                     setFolderChecksEnabled(true)
@@ -2511,8 +2632,7 @@ class MainActivity : Activity() {
             "3. Tekan lama folder hasil ekstrak.\n" +
             "4. Pilih Kompresi / Compress.\n" +
             "5. Pilih format ZIP biasa (bukan RAR/7z), lalu buat arsip baru.\n" +
-            "6. Kembali ke Ryuza, pindai dan pasang file ZIP yang baru.\n\n" +
-            "Detail: $shortDetail"
+            "6. Kembali ke Ryuza, pindai dan pasang file ZIP yang baru."
 
         val notificationAllowed = Build.VERSION.SDK_INT < 33 ||
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -2520,17 +2640,139 @@ class MainActivity : Activity() {
             postNotification("ZIP error", "Ekstrak di ZArchiver, lalu kompres ulang folder menjadi ZIP.")
         }
         if (isFinishing || isDestroyed) return
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("ZIP error")
-            .setMessage(message)
-            .setPositiveButton("MENGERTI", null)
-            .create()
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(Color.rgb(157, 135, 255))
-            applyImmersiveToWindow(dialog.window)
+        showAnimatedResultPopup(false, "ZIP ERROR", message, "Detail error: $shortDetail")
+    }
+
+    /** Animated, reusable result dialog for completed or failed workflows. */
+    private fun showAnimatedResultPopup(success: Boolean, title: String, message: String, detail: String = "") {
+        if (isFinishing || isDestroyed) return
+        resultPopupDialog?.dismiss()
+
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.setCancelable(true)
+        dialog.setCanceledOnTouchOutside(true)
+
+        val accent = if (success) Color.rgb(111, 235, 190) else Color.rgb(255, 139, 143)
+        val panelColors = if (success) intArrayOf(Color.rgb(24, 58, 58), Color.rgb(15, 24, 42))
+            else intArrayOf(Color.rgb(67, 35, 53), Color.rgb(22, 23, 43))
+        val iconColors = if (success) intArrayOf(Color.rgb(42, 169, 133), Color.rgb(34, 104, 111))
+            else intArrayOf(Color.rgb(223, 91, 111), Color.rgb(142, 61, 103))
+
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(22), dp(22), dp(22), dp(20))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, panelColors).apply {
+                cornerRadius = dp(27).toFloat()
+                setStroke(dp(1), if (success) Color.rgb(66, 151, 132) else Color.rgb(151, 78, 103))
+            }
+            elevation = dp(18).toFloat()
+            alpha = 0f
+            scaleX = 0.86f
+            scaleY = 0.86f
+            translationY = dp(18).toFloat()
+        }
+
+        val icon = TextView(this).apply {
+            text = if (success) "✓" else "!"
+            textSize = 34f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, iconColors).apply {
+                cornerRadius = dp(24).toFloat()
+                setStroke(dp(1), Color.argb(110, 255, 255, 255))
+            }
+            elevation = dp(8).toFloat()
+        }
+        panel.addView(icon, LinearLayout.LayoutParams(dp(72), dp(72)))
+
+        panel.addView(label("RYUZA OFFICIAL  •  ${if (success) "SUCCESS REPORT" else "SYSTEM NOTICE"}", 9f, accent, true).apply {
+            gravity = Gravity.CENTER
+            letterSpacing = 0.15f
+            setPadding(0, dp(16), 0, dp(6))
+        })
+        panel.addView(label(title, 20f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+            textAlignment = View.TEXT_ALIGNMENT_CENTER
+            setPadding(0, 0, 0, dp(7))
+        })
+
+        val messageScroll = ScrollView(this).apply {
+            isFillViewport = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(label(message, 11f, Color.rgb(207, 216, 235), false).apply {
+                gravity = Gravity.CENTER
+                textAlignment = View.TEXT_ALIGNMENT_CENTER
+                setLineSpacing(dp(3).toFloat(), 1.05f)
+                setPadding(dp(3), dp(3), dp(3), dp(5))
+            })
+        }
+        panel.addView(messageScroll, LinearLayout.LayoutParams(-1, dp(if (message.length > 210) 230 else 150)))
+
+        if (detail.isNotBlank()) {
+            val detailBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = rounded(Color.rgb(12, 20, 36), 14).apply {
+                    setStroke(dp(1), Color.rgb(59, 70, 96))
+                }
+            }
+            detailBox.addView(label(detail, 9.5f, Color.rgb(162, 179, 207), false).apply {
+                setLineSpacing(dp(2).toFloat(), 1.02f)
+            })
+            panel.addView(detailBox, params(top = 8))
+        }
+
+        val closeButton = Button(this).apply {
+            text = if (success) "MANTAP, TUTUP" else "MENGERTI, TUTUP"
+            isAllCaps = false
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(14, 27, 39))
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                if (success) intArrayOf(Color.rgb(120, 244, 201), Color.rgb(102, 206, 209))
+                else intArrayOf(Color.rgb(255, 164, 157), Color.rgb(239, 132, 176))).apply {
+                cornerRadius = dp(15).toFloat()
+            }
+            setOnClickListener { dialog.dismiss() }
+        }
+        panel.addView(closeButton, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(15) })
+
+        dialog.setContentView(panel)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        dialog.window?.setDimAmount(0.76f)
+        dialog.setOnDismissListener {
+            if (resultPopupDialog === dialog) resultPopupDialog = null
+            applyImmersiveMode()
         }
         dialog.show()
+        dialog.window?.setLayout(minOf(dp(390), resources.displayMetrics.widthPixels - dp(34)), -2)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         applyImmersiveToWindow(dialog.window)
+        resultPopupDialog = dialog
+
+        panel.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+            .setDuration(260).setInterpolator(DecelerateInterpolator()).start()
+        icon.scaleX = 0.72f
+        icon.scaleY = 0.72f
+        icon.animate().scaleX(1.08f).scaleY(1.08f).rotation(if (success) 360f else -10f)
+            .setDuration(420).setInterpolator(DecelerateInterpolator()).withEndAction {
+                icon.animate().scaleX(1f).scaleY(1f).rotation(0f).setDuration(180).start()
+            }.start()
+        if (!success) {
+            panel.postDelayed({
+                if (dialog.isShowing) {
+                    panel.animate().translationX(dp(-5).toFloat()).setDuration(45).withEndAction {
+                        panel.animate().translationX(dp(5).toFloat()).setDuration(75).withEndAction {
+                            panel.animate().translationX(0f).setDuration(55).start()
+                        }.start()
+                    }.start()
+                }
+            }, 250L)
+        }
     }
 
     private fun addError(title: String, message: String) {
