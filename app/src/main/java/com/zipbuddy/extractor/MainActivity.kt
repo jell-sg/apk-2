@@ -35,6 +35,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.ClipDrawable
 import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.TransitionDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.Window
@@ -2361,35 +2362,50 @@ class MainActivity : Activity() {
         startExtraction(overwriteExisting)
     }
 
+    private fun progressIllustrationFrames(): IntArray = intArrayOf(
+        R.drawable.anim_loading_red,
+        R.drawable.anim_loading_sign,
+        R.drawable.anim_wait_clock,
+        R.drawable.anim_loading_blue,
+        R.drawable.anim_loading_spinner_card,
+        R.drawable.anim_processing_character
+    )
+
+    /** Cross-fade two transparent sticker frames instead of fading to an empty view. */
+    private fun crossfadeIllustration(imageView: ImageView, fromRes: Int, toRes: Int, durationMs: Long = 620L) {
+        if (fromRes == toRes) {
+            imageView.setImageResource(toRes)
+            return
+        }
+        val from = resources.getDrawable(fromRes, theme).mutate()
+        val to = resources.getDrawable(toRes, theme).mutate()
+        val transition = TransitionDrawable(arrayOf(from, to)).apply {
+            isCrossFadeEnabled = true
+        }
+        imageView.setImageDrawable(transition)
+        transition.startTransition(durationMs.toInt().coerceAtLeast(1))
+    }
+
     private fun startProgressIllustrationAnimation(imageView: ImageView) {
         stopProgressIllustrationAnimation()
-        val frames = intArrayOf(
-            R.drawable.anim_loading_red,
-            R.drawable.anim_loading_sign,
-            R.drawable.anim_wait_clock,
-            R.drawable.anim_loading_blue,
-            R.drawable.anim_loading_spinner_card,
-            R.drawable.anim_processing_character
-        )
+        val frames = progressIllustrationFrames()
         progressIllustrationFrameIndex = 0
         imageView.setImageResource(frames.first())
+        imageView.alpha = 1f
+        imageView.scaleX = 1f
+        imageView.scaleY = 1f
         val frameTask = object : Runnable {
             override fun run() {
                 if (progressPopupIllustration !== imageView || progressDialog?.isShowing != true) return
-                progressIllustrationFrameIndex = (progressIllustrationFrameIndex + 1) % frames.size
-                imageView.animate().alpha(0f).setDuration(170).withEndAction {
-                    if (progressPopupIllustration !== imageView || progressDialog?.isShowing != true) {
-                        imageView.alpha = 1f
-                        return@withEndAction
-                    }
-                    imageView.setImageResource(frames[progressIllustrationFrameIndex])
-                    imageView.animate().alpha(1f).setDuration(210).start()
-                    mainHandler.postDelayed(this, 900L)
-                }.start()
+                val nextIndex = (progressIllustrationFrameIndex + 1) % frames.size
+                crossfadeIllustration(imageView, frames[progressIllustrationFrameIndex], frames[nextIndex], 620L)
+                progressIllustrationFrameIndex = nextIndex
+                // Let each illustration remain visible after the 620 ms cross-fade.
+                mainHandler.postDelayed(this, 1850L)
             }
         }
         progressIllustrationRunnable = frameTask
-        mainHandler.postDelayed(frameTask, 900L)
+        mainHandler.postDelayed(frameTask, 1850L)
     }
 
     private fun stopProgressIllustrationAnimation() {
@@ -2419,14 +2435,11 @@ class MainActivity : Activity() {
         val illustration = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
             setImageResource(R.drawable.anim_loading_red)
-            background = GradientDrawable().apply {
-                setColor(Color.BLACK)
-                cornerRadius = dp(17).toFloat()
-                setStroke(dp(1), Color.rgb(87, 77, 137))
-            }
-            clipToOutline = true
+            background = ColorDrawable(Color.TRANSPARENT)
+            clipToOutline = false
             contentDescription = "Animasi proses ekstraksi Ryuza"
             alpha = 1f
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
         }
         panel.addView(illustration, LinearLayout.LayoutParams(-1, dp(166)).apply {
             bottomMargin = dp(7)
@@ -2511,19 +2524,20 @@ class MainActivity : Activity() {
 
     private fun finishExtractionProgressPopup(success: Boolean, detail: String) {
         stopProgressIllustrationAnimation()
+        val finalIllustration = if (success) R.drawable.anim_success_sukses
+            else if (isLikelyZipReadError(detail)) R.drawable.anim_error_word else R.drawable.anim_failed_word
+        val activeProgressFrames = progressIllustrationFrames()
+        val previousIllustration = activeProgressFrames.getOrElse(progressIllustrationFrameIndex) { activeProgressFrames.first() }
         if (success) {
             progressPopupBar?.setProgress(100, true)
             progressPopupPercent?.text = "100%"
             progressPopupStatus?.text = "Ekstraksi berhasil diselesaikan"
             progressPopupDetail?.text = detail
-            progressPopupIllustration?.setImageResource(R.drawable.anim_success_sukses)
         } else {
             progressPopupStatus?.text = "Ekstraksi tidak selesai"
             progressPopupDetail?.text = detail.take(150)
-            progressPopupIllustration?.setImageResource(
-                if (isLikelyZipReadError(detail)) R.drawable.anim_error_word else R.drawable.anim_failed_word
-            )
         }
+        progressPopupIllustration?.let { crossfadeIllustration(it, previousIllustration, finalIllustration, 560L) }
         progressPopupIllustration?.animate()?.cancel()
         progressPopupIllustration?.alpha = 0.78f
         progressPopupIllustration?.scaleX = 0.94f
@@ -2879,16 +2893,13 @@ class MainActivity : Activity() {
         val illustration = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
             setImageResource(illustrationFrames.first())
-            background = GradientDrawable().apply {
-                setColor(Color.BLACK)
-                cornerRadius = dp(17).toFloat()
-                setStroke(dp(1), if (success) Color.rgb(66, 151, 132) else Color.rgb(151, 78, 103))
-            }
-            clipToOutline = true
+            background = ColorDrawable(Color.TRANSPARENT)
+            clipToOutline = false
             contentDescription = if (success) "Ilustrasi proses berhasil" else "Ilustrasi proses gagal atau error"
             alpha = 0f
-            scaleX = 0.92f
-            scaleY = 0.92f
+            scaleX = 0.94f
+            scaleY = 0.94f
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
         }
         panel.addView(illustration, LinearLayout.LayoutParams(-1, dp(158)).apply {
             bottomMargin = dp(7)
@@ -2952,13 +2963,10 @@ class MainActivity : Activity() {
             override fun run() {
                 if (!dialog.isShowing || illustrationFrames.size <= 1) return
                 val nextFrame = (frameIndex + 1) % illustrationFrames.size
-                illustration.animate().alpha(0f).setDuration(180).withEndAction {
-                    if (!dialog.isShowing) return@withEndAction
-                    frameIndex = nextFrame
-                    illustration.setImageResource(illustrationFrames[frameIndex])
-                    illustration.animate().alpha(1f).setDuration(220).start()
-                    mainHandler.postDelayed(this, 1350L)
-                }.start()
+                crossfadeIllustration(illustration, illustrationFrames[frameIndex], illustrationFrames[nextFrame], 680L)
+                frameIndex = nextFrame
+                // Relaxed cadence + long cross-fade avoids flicker and sudden image swaps.
+                mainHandler.postDelayed(this, 2050L)
             }
         }
 
@@ -2980,11 +2988,9 @@ class MainActivity : Activity() {
 
         panel.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
             .setDuration(260).setInterpolator(DecelerateInterpolator()).start()
-        illustration.animate().alpha(1f).scaleX(1.025f).scaleY(1.025f)
-            .setDuration(420).setInterpolator(DecelerateInterpolator()).withEndAction {
-                illustration.animate().scaleX(1f).scaleY(1f).setDuration(320).start()
-            }.start()
-        if (illustrationFrames.size > 1) mainHandler.postDelayed(illustrationCycle, 1450L)
+        illustration.animate().alpha(1f).scaleX(1f).scaleY(1f)
+            .setDuration(560).setInterpolator(DecelerateInterpolator()).start()
+        if (illustrationFrames.size > 1) mainHandler.postDelayed(illustrationCycle, 2050L)
         if (!success) {
             panel.postDelayed({
                 if (dialog.isShowing) {

@@ -1,11 +1,11 @@
-# Ryuza Official Script v2.2.5
+# Ryuza Official Script v2.2.6
 
-Popup status kini memakai ilustrasi animasi Sukses, Loading, Gagal, Error, Informasi, dan Peringatan dari aset lokal. Gambar berganti dengan transisi sehingga tidak memerlukan koneksi internet.
+Popup status kini memakai 15 ilustrasi PNG transparan tanpa latar hitam. Pergantian ilustrasi menggunakan cross-fade agar halus tanpa efek berkedip. Aset tersimpan lokal di APK dan tidak memerlukan internet.
 
 
-Animated success/failure result popups are added for ZIP scanning, validation, preview errors, and script installation.
+Animated success/failure result popups are added for ZIP scanning, validation, preview errors, and script installation. All status illustrations use transparent PNG assets with smoother cross-fade transitions.
 
-# Ryuza Official Script v2.1.9 — Live Users & Serial Key Monitoring
+# Project Overview — Live Users & Serial Key Monitoring
 
 Aplikasi Android untuk memindai dan mengekstrak folder asset dari ZIP ke lokasi Mobile Legends melalui Shizuku.
 
