@@ -1,6 +1,4 @@
-# Ryuza Official Script v2.3.1
-
-Penyegaran antarmuka untuk rilis publik: layar aktivasi serial key kini menjadi fokus utama dengan tombol tempel clipboard, status lisensi yang jelas, dan animasi masuk yang halus. Halaman Beranda, Katalog, Folder Download, Pemindai ZIP, Riwayat, Komunitas, dan Pengaturan memakai bahasa Indonesia yang lebih ringkas, kartu konsisten, tombol premium, serta navigasi dengan transisi lembut.
+# Ryuza Official Script v2.3.2nyegaran antarmuka untuk rilis publik: layar aktivasi serial key kini menjadi fokus utama dengan tombol tempel clipboard, status lisensi yang jelas, dan animasi masuk yang halus. Halaman Beranda, Katalog, Folder Download, Pemindai ZIP, Riwayat, Komunitas, dan Pengaturan memakai bahasa Indonesia yang lebih ringkas, kartu konsisten, tombol premium, serta navigasi dengan transisi lembut.
 
 Popup status kini memakai 15 ilustrasi PNG transparan tanpa latar hitam. Pergantian ilustrasi menggunakan cross-fade agar halus tanpa efek berkedip. Aset tersimpan lokal di APK dan tidak memerlukan internet. Build GitHub Actions sekarang otomatis membersihkan file JPG lama yang memiliki nama resource sama dengan PNG transparan, lalu memeriksa duplikasi resource sebelum kompilasi.
 
@@ -205,3 +203,17 @@ Gambar katalog disimpan ke penyimpanan internal aplikasi dan dipakai kembali ket
 - Seluruh halaman utama memakai istilah Bahasa Indonesia yang konsisten dan teks bantuan yang lebih ringkas.
 - Kartu, tombol utama/sekunder, navigasi, dan transisi antarhalaman diseragamkan untuk tampilan premium yang lebih halus.
 - Klaim pemasaran yang tidak dapat dijamin diubah menjadi keterangan kompatibilitas dan risiko yang lebih akurat.
+
+
+## v2.3.2 — Katalog Replace UI
+- Pemilih replace kini memakai kartu pilihan interaktif dengan transisi halus.
+- Pilihan aktif, status link, dan jumlah opsi ditampilkan lebih jelas.
+- Pilihan tersimpan otomatis untuk setiap skin.
+
+
+## v2.3.2 — Katalog Replace UI
+- Pemilih replace menggunakan panel interaktif bergaya premium, bukan dropdown standar.
+- Pilihan aktif, status link, dan jumlah opsi terlihat lebih jelas.
+- Dialog opsi tampil dari bawah dengan animasi masuk/keluar dan efek sentuh.
+- Pilihan tersimpan otomatis untuk setiap skin dan digunakan oleh tombol Download Replace.
+- Kartu katalog memiliki animasi masuk ringan.

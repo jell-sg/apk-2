@@ -1598,7 +1598,20 @@ class MainActivity : Activity() {
                 addView(label(if (query.isBlank()) "Belum ada skin pada filter ini." else "Skin tidak ditemukan.", 12f, Color.rgb(163, 175, 202), false))
             })
         } else {
-            shown.forEach { skin -> container.addView(createCatalogSkinCard(skin), params(top = 9)) }
+            shown.forEachIndexed { index, skin ->
+                val item = createCatalogSkinCard(skin)
+                container.addView(item, params(top = 9))
+                // Subtle staggered entrance; short and lightweight on lower-end devices.
+                item.alpha = 0f
+                item.translationY = dp(9).toFloat()
+                item.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setStartDelay((index * 18L).coerceAtMost(144L))
+                    .setDuration(220L)
+                    .setInterpolator(DecelerateInterpolator())
+                    .start()
+            }
         }
         val button = catalogLoadMoreButton
         button?.visibility = if (filtered.size > shown.size) View.VISIBLE else View.GONE
@@ -1658,28 +1671,229 @@ class MainActivity : Activity() {
         toolRow.addView(reportButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginStart = dp(4) })
         outer.addView(toolRow, params(top = 12))
 
-        outer.addView(label("PILIH REPLACE", 9f, Color.rgb(164, 176, 204), true).apply { setPadding(0, dp(10), 0, dp(5)) })
-        val spinner = Spinner(this)
-        spinner.adapter = spinnerAdapter(skin.options.map { it.name })
-        val selectedIndex = skin.options.indexOfFirst { it == selected }.coerceAtLeast(0)
-        spinner.setSelection(selectedIndex)
-        spinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
-            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) { }
-            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
-                prefs.edit().putInt("catalog_replace_${skin.id}", position).apply()
-                val available = skin.options.getOrNull(position)?.url?.isNotBlank() == true
-                linkStatusPill.text = if (available) "LINK TERSEDIA" else "LINK KOSONG"
-                linkStatusPill.setTextColor(if (available) Color.rgb(126, 232, 194) else Color.rgb(255, 190, 139))
-                linkStatusPill.background = rounded(if (available) Color.rgb(25, 65, 58) else Color.rgb(69, 48, 41), 20)
+        val initialSelectedIndex = skin.options.indexOfFirst { it == selected }.coerceAtLeast(0)
+        var selectedIndex = initialSelectedIndex
+
+        val replaceHeading = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(13), 0, dp(7))
+        }
+        replaceHeading.addView(label("PILIH REPLACE", 9f, Color.rgb(177, 188, 218), true))
+        val optionCount = label("${selectedIndex + 1} / ${skin.options.size}", 8f, Color.rgb(160, 171, 205), true).apply {
+            background = rounded(Color.rgb(35, 43, 69), 20)
+            setPadding(dp(9), dp(5), dp(9), dp(5))
+        }
+        replaceHeading.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        replaceHeading.addView(optionCount)
+        outer.addView(replaceHeading)
+
+        val selectedReplacePanel = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(11), dp(12), dp(11))
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.rgb(34, 39, 72), Color.rgb(25, 43, 70))).apply {
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), Color.rgb(91, 92, 163))
+            }
+            isClickable = true
+            isFocusable = true
+            elevation = dp(2).toFloat()
+        }
+        val selectedAccent = View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.rgb(164, 126, 255), Color.rgb(86, 164, 255))).apply {
+                cornerRadius = dp(3).toFloat()
             }
         }
-        outer.addView(spinner, params())
+        selectedReplacePanel.addView(selectedAccent, LinearLayout.LayoutParams(dp(4), dp(42)))
+        val selectedTextGroup = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(11), 0, dp(8), 0)
+        }
+        selectedTextGroup.addView(label("REPLACE TERPILIH", 8f, Color.rgb(170, 180, 215), true))
+        val selectedReplaceName = label(skin.options.getOrNull(selectedIndex)?.name ?: "Default", 13f, Color.WHITE, true).apply {
+            setPadding(0, dp(3), 0, 0)
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        selectedTextGroup.addView(selectedReplaceName)
+        selectedReplacePanel.addView(selectedTextGroup, LinearLayout.LayoutParams(0, -2, 1f))
+        val selectedReplaceArrow = label("⌄", 25f, Color.rgb(194, 185, 255), true).apply { gravity = Gravity.CENTER }
+        selectedReplacePanel.addView(selectedReplaceArrow, LinearLayout.LayoutParams(dp(28), dp(36)))
+        outer.addView(selectedReplacePanel, params())
+
+        fun updateSelectedReplace(position: Int, animateChange: Boolean) {
+            selectedIndex = position.coerceIn(0, (skin.options.size - 1).coerceAtLeast(0))
+            val chosen = skin.options.getOrNull(selectedIndex) ?: CatalogOption("Default", "")
+            prefs.edit().putInt("catalog_replace_${skin.id}", selectedIndex).apply()
+            selectedReplaceName.text = chosen.name
+            optionCount.text = "${selectedIndex + 1} / ${skin.options.size}"
+            val available = chosen.url.isNotBlank()
+            linkStatusPill.text = if (available) "LINK TERSEDIA" else "LINK KOSONG"
+            linkStatusPill.setTextColor(if (available) Color.rgb(126, 232, 194) else Color.rgb(255, 190, 139))
+            linkStatusPill.background = rounded(if (available) Color.rgb(25, 65, 58) else Color.rgb(69, 48, 41), 20)
+            if (animateChange) {
+                selectedReplacePanel.animate().cancel()
+                selectedReplacePanel.scaleX = 0.985f
+                selectedReplacePanel.scaleY = 0.985f
+                selectedReplacePanel.alpha = 0.88f
+                selectedReplacePanel.animate().scaleX(1f).scaleY(1f).alpha(1f)
+                    .setDuration(210L).setInterpolator(DecelerateInterpolator()).start()
+            }
+        }
+
+        selectedReplacePanel.setOnTouchListener { view, event ->
+            when (event.action) {
+                android.view.MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.985f).scaleY(0.985f).setDuration(85L).start()
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> view.animate()
+                    .scaleX(1f).scaleY(1f).setDuration(145L).setInterpolator(DecelerateInterpolator()).start()
+            }
+            false
+        }
+        selectedReplacePanel.setOnClickListener {
+            tapFeedback(selectedReplacePanel)
+            showCatalogReplacePicker(skin, selectedIndex) { newIndex -> updateSelectedReplace(newIndex, true) }
+        }
+
         outer.addView(primaryButton("DOWNLOAD REPLACE  ↓") {
-            val option = skin.options.getOrNull(spinner.selectedItemPosition) ?: CatalogOption("Default", "")
+            val option = skin.options.getOrNull(selectedIndex) ?: CatalogOption("Default", "")
             rememberCatalogSkin(skin.id)
             openCatalogDownloadDialog(skin, option)
-        }, params(top = 5))
+        }, params(top = 9))
         return outer
+    }
+
+    private fun showCatalogReplacePicker(skin: CatalogSkin, currentIndex: Int, onSelected: (Int) -> Unit) {
+        if (skin.options.isEmpty()) return
+
+        val dialog = Dialog(this)
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(15))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(22, 29, 52), Color.rgb(14, 25, 45))).apply {
+                cornerRadius = dp(25).toFloat()
+                setStroke(dp(1), Color.rgb(74, 83, 132))
+            }
+            elevation = dp(18).toFloat()
+        }
+
+        var isClosing = false
+        fun closePicker() {
+            if (isClosing) return
+            isClosing = true
+            panel.animate().alpha(0f).translationY(dp(22).toFloat()).scaleX(0.985f).scaleY(0.985f)
+                .setDuration(145L).setInterpolator(DecelerateInterpolator())
+                .withEndAction { dialog.dismiss() }.start()
+        }
+
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val headerText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        headerText.addView(label("PILIH REPLACE", 9f, Color.rgb(173, 158, 255), true))
+        headerText.addView(label(skin.title, 17f, Color.WHITE, true).apply { setPadding(0, dp(4), 0, 0); maxLines = 2 })
+        header.addView(headerText, LinearLayout.LayoutParams(0, -2, 1f))
+        val closeButton = TextView(this).apply {
+            text = "×"; textSize = 25f; gravity = Gravity.CENTER; setTextColor(Color.rgb(200, 210, 235))
+            background = rounded(Color.rgb(39, 49, 74), 24)
+        }
+        header.addView(closeButton, LinearLayout.LayoutParams(dp(38), dp(38)))
+        closeButton.setOnClickListener { tapFeedback(closeButton); closePicker() }
+        panel.addView(header)
+        panel.addView(label("Pilih opsi yang ingin digunakan. Pilihan tersimpan otomatis.", 10f,
+            Color.rgb(156, 172, 202), false).apply { setPadding(0, dp(8), 0, dp(13)) })
+
+        val optionsScroll = ScrollView(this).apply {
+            isFillViewport = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            clipToPadding = false
+            setPadding(0, dp(2), dp(2), dp(2))
+        }
+        val optionsContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        optionsScroll.addView(optionsContainer, FrameLayout.LayoutParams(-1, -2))
+        val selectedPosition = currentIndex.coerceIn(0, skin.options.lastIndex)
+
+        skin.options.forEachIndexed { index, option ->
+            val isSelected = index == selectedPosition
+            val optionRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = if (isSelected) GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                    intArrayOf(Color.rgb(62, 53, 105), Color.rgb(34, 57, 87))).apply {
+                    cornerRadius = dp(15).toFloat(); setStroke(dp(1), Color.rgb(143, 119, 255))
+                } else rounded(Color.rgb(27, 39, 61), 15).apply { setStroke(dp(1), Color.rgb(48, 63, 91)) }
+                isClickable = true
+                isFocusable = true
+            }
+            val number = TextView(this).apply {
+                text = (index + 1).toString().padStart(2, '0')
+                textSize = 10f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+                setTextColor(if (isSelected) Color.WHITE else Color.rgb(155, 171, 202))
+                background = rounded(if (isSelected) Color.rgb(112, 91, 201) else Color.rgb(42, 55, 80), 10)
+                setPadding(dp(9), dp(8), dp(9), dp(8))
+            }
+            optionRow.addView(number)
+            val optionTexts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(11), 0, dp(7), 0) }
+            optionTexts.addView(label(option.name, 12f, if (isSelected) Color.WHITE else Color.rgb(218, 226, 243), true).apply { maxLines = 2 })
+            optionTexts.addView(label(if (option.url.isBlank()) "Link belum tersedia" else "Siap dipilih • Link tersedia", 9f,
+                if (option.url.isBlank()) Color.rgb(255, 185, 145) else Color.rgb(132, 215, 190), false).apply { setPadding(0, dp(3), 0, 0) })
+            optionRow.addView(optionTexts, LinearLayout.LayoutParams(0, -2, 1f))
+            val mark = TextView(this).apply {
+                text = if (isSelected) "✓" else "›"
+                textSize = if (isSelected) 17f else 22f
+                typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+                setTextColor(if (isSelected) Color.rgb(157, 233, 202) else Color.rgb(129, 148, 182))
+            }
+            optionRow.addView(mark, LinearLayout.LayoutParams(dp(24), dp(34)))
+            optionsContainer.addView(optionRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+
+            optionRow.alpha = 0f
+            optionRow.translationY = dp(7).toFloat()
+            optionRow.setOnTouchListener { view, event ->
+                when (event.action) {
+                    android.view.MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.988f).scaleY(0.988f).setDuration(75L).start()
+                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> view.animate()
+                        .scaleX(1f).scaleY(1f).setDuration(135L).setInterpolator(DecelerateInterpolator()).start()
+                }
+                false
+            }
+            optionRow.setOnClickListener {
+                tapFeedback(optionRow)
+                onSelected(index)
+                closePicker()
+            }
+        }
+
+        val maxScrollHeight = minOf(dp(430), (resources.displayMetrics.heightPixels - dp(270)).coerceAtLeast(dp(190)))
+        panel.addView(optionsScroll, LinearLayout.LayoutParams(-1, maxScrollHeight))
+        panel.addView(label("Tip: opsi dengan link tersedia siap dibuka.", 9f, Color.rgb(138, 154, 184), false)
+            .apply { setPadding(0, dp(9), 0, 0) })
+
+        dialog.setContentView(panel)
+        dialog.setCancelable(true)
+        dialog.setOnCancelListener { panel.animate().cancel() }
+        dialog.show()
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            attributes = attributes.apply { dimAmount = 0.62f; gravity = Gravity.BOTTOM }
+            setLayout(minOf(dp(440), resources.displayMetrics.widthPixels - dp(24)), -2)
+        }
+        panel.alpha = 0f
+        panel.translationY = dp(34).toFloat()
+        panel.scaleX = 0.985f
+        panel.scaleY = 0.985f
+        panel.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+            .setDuration(235L).setInterpolator(DecelerateInterpolator()).start()
+
+        for (index in 0 until optionsContainer.childCount) {
+            val row = optionsContainer.getChildAt(index)
+            row.animate().alpha(1f).translationY(0f)
+                .setStartDelay((index * 20L).coerceAtMost(180L))
+                .setDuration(190L).setInterpolator(DecelerateInterpolator()).start()
+        }
     }
 
     private fun catalogMiniButton(text: String, selected: Boolean = false, action: () -> Unit): TextView = TextView(this).apply {
