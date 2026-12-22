@@ -1,48 +1,47 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-DRAWABLE_DIR="app/src/main/res/drawable-nodpi"
-if [[ ! -d "$DRAWABLE_DIR" ]]; then
-  echo "Drawable resource directory not found: $DRAWABLE_DIR" >&2
-  exit 1
-fi
-
-removed=0
-# Older project copies may still contain JPG versions of the same status
-# illustrations. Keep the transparent PNG and remove only a JPG with the
-# exact same resource basename; unrelated JPG assets are left untouched.
-shopt -s nullglob
-for jpg in "$DRAWABLE_DIR"/*.jpg "$DRAWABLE_DIR"/*.JPG; do
-  base="${jpg%.*}"
-  if [[ -f "$base.png" || -f "$base.PNG" ]]; then
-    rm -f -- "$jpg"
-    echo "Removed stale duplicate drawable: $jpg"
-    ((removed+=1))
-  fi
-done
-shopt -u nullglob
-
-# Fail early with a clear message if any resource basename is still repeated
-# across image formats in drawable-nodpi.
-python3 - "$DRAWABLE_DIR" <<'PY'
+python3 - <<'PYCODE'
 from collections import defaultdict
 from pathlib import Path
 import sys
 
-root = Path(sys.argv[1])
-formats = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
-seen = defaultdict(list)
-for path in root.iterdir():
-    if path.is_file() and path.suffix.lower() in formats:
-        seen[path.stem.lower()].append(path.name)
-
-duplicates = {name: files for name, files in seen.items() if len(files) > 1}
-if duplicates:
-    print("Duplicate Android drawable resources remain:", file=sys.stderr)
-    for name, files in sorted(duplicates.items()):
-        print(f"  {name}: {', '.join(sorted(files))}", file=sys.stderr)
+res_root = Path("app/src/main/res")
+if not res_root.is_dir():
+    print(f"Android resource directory not found: {res_root}", file=sys.stderr)
     sys.exit(1)
-print("Drawable resource check passed: no duplicate image basenames.")
-PY
 
-echo "Drawable cleanup complete; removed $removed stale JPG duplicate(s)."
+image_extensions = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+preference = {".png": 0, ".webp": 1, ".jpg": 2, ".jpeg": 3, ".gif": 4}
+removed = 0
+
+for drawable_dir in sorted(p for p in res_root.iterdir() if p.is_dir() and p.name.startswith("drawable")):
+    grouped = defaultdict(list)
+    for item in drawable_dir.iterdir():
+        if item.is_file() and item.suffix.lower() in image_extensions:
+            grouped[item.stem.lower()].append(item)
+
+    for basename, files in grouped.items():
+        if len(files) < 2:
+            continue
+        files.sort(key=lambda p: (preference.get(p.suffix.lower(), 99), p.name.lower()))
+        keep = files[0]
+        for duplicate in files[1:]:
+            duplicate.unlink()
+            print(f"Removed stale duplicate drawable: {duplicate} (kept {keep.name})")
+            removed += 1
+
+    # Verify each resource basename is unique within this Android qualifier folder.
+    audit = defaultdict(list)
+    for item in drawable_dir.iterdir():
+        if item.is_file() and item.suffix.lower() in image_extensions:
+            audit[item.stem.lower()].append(item.name)
+    duplicates = {name: names for name, names in audit.items() if len(names) > 1}
+    if duplicates:
+        print(f"Duplicate drawables remain in {drawable_dir}:", file=sys.stderr)
+        for name, names in sorted(duplicates.items()):
+            print(f"  {name}: {', '.join(sorted(names))}", file=sys.stderr)
+        sys.exit(1)
+
+print(f"Drawable cleanup passed. Removed {removed} duplicate image file(s).")
+PYCODE

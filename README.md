@@ -1,4 +1,4 @@
-# Ryuza Official Script v2.2.7
+# Ryuza Official Script v2.2.8
 
 Popup status kini memakai 15 ilustrasi PNG transparan tanpa latar hitam. Pergantian ilustrasi menggunakan cross-fade agar halus tanpa efek berkedip. Aset tersimpan lokal di APK dan tidak memerlukan internet. Build GitHub Actions sekarang otomatis membersihkan file JPG lama yang memiliki nama resource sama dengan PNG transparan, lalu memeriksa duplikasi resource sebelum kompilasi.
 
@@ -64,7 +64,7 @@ Jika ZIP gagal dibaca karena struktur arsip, data entry, enkripsi, atau metode k
 
 ## Build
 
-Workflow GitHub Actions menjalankan `scripts/clean-duplicate-drawables.sh` sebelum Gradle. Script menghapus hanya JPG yang memiliki PNG dengan basename sama di `drawable-nodpi`, kemudian menghentikan build bila masih ada nama resource gambar yang duplikat. Ini menangani kasus upload project baru ke repository lama tanpa menghapus file JPG lain yang tidak terkait.
+Pembersihan resource duplikat sekarang dijalankan langsung oleh Gradle sebelum setiap task `merge*Resources`, bukan hanya oleh satu workflow GitHub Actions tertentu. Ini penting ketika file baru diunggah ke repository lama: GitHub tidak otomatis menghapus JPG lama yang tidak ikut diunggah. Gradle akan mempertahankan PNG transparan (prioritas tertinggi), menghapus file image dengan basename sama di setiap folder `drawable*`, lalu melanjutkan proses resource merge. Workflow juga menjalankan `scripts/clean-duplicate-drawables.sh` sebagai pemeriksaan awal.
 
 
 Project menggunakan Android Gradle Plugin dan Kotlin JVM target 17. Jalankan workflow GitHub Actions `Build Android APK` untuk membangun APK. Build APK belum diverifikasi di lingkungan pembuatan ZIP ini.
