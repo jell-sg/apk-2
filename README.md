@@ -1,4 +1,7 @@
-# Ryuza Official Script v2.2.2 v2.2.1
+# Ryuza Official Script v2.2.4
+
+Popup status kini memakai ilustrasi animasi Sukses, Loading, Gagal, Error, Informasi, dan Peringatan dari aset lokal. Gambar berganti dengan transisi sehingga tidak memerlukan koneksi internet.
+
 
 Animated success/failure result popups are added for ZIP scanning, validation, preview errors, and script installation.
 

@@ -161,7 +161,9 @@ class MainActivity : Activity() {
     private var progressPopupPercent: TextView? = null
     private var progressPopupDetail: TextView? = null
     private var progressPopupStatus: TextView? = null
-    private var progressPopupIcon: TextView? = null
+    private var progressPopupIllustration: ImageView? = null
+    private var progressIllustrationRunnable: Runnable? = null
+    private var progressIllustrationFrameIndex = 0
     private val mainHandler = Handler(Looper.getMainLooper())
     private var selectedPage = 0
     private val pageViews = mutableListOf<View>()
@@ -315,6 +317,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         stopHomeLogoAnimations()
         mainHandler.removeCallbacks(presenceHeartbeat)
+        stopProgressIllustrationAnimation()
         if (licenseVerified) queuePresenceUpdate(false)
         mainHandler.removeCallbacksAndMessages(null)
         try { catalogImageExecutor.shutdownNow() } catch (_: Exception) { }
@@ -349,6 +352,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         activityInForeground = false
         mainHandler.removeCallbacks(presenceHeartbeat)
+        stopProgressIllustrationAnimation()
         if (licenseVerified) queuePresenceUpdate(false)
         stopHomeLogoAnimations()
         super.onPause()
@@ -2334,8 +2338,45 @@ class MainActivity : Activity() {
         startExtraction(overwriteExisting)
     }
 
+    private fun startProgressIllustrationAnimation(imageView: ImageView) {
+        stopProgressIllustrationAnimation()
+        val frames = intArrayOf(
+            R.drawable.anim_loading_red,
+            R.drawable.anim_loading_sign,
+            R.drawable.anim_wait_clock,
+            R.drawable.anim_loading_blue,
+            R.drawable.anim_loading_spinner_card,
+            R.drawable.anim_processing_character
+        )
+        progressIllustrationFrameIndex = 0
+        imageView.setImageResource(frames.first())
+        val frameTask = object : Runnable {
+            override fun run() {
+                if (progressPopupIllustration !== imageView || progressDialog?.isShowing != true) return
+                progressIllustrationFrameIndex = (progressIllustrationFrameIndex + 1) % frames.size
+                imageView.animate().alpha(0f).setDuration(170).withEndAction {
+                    if (progressPopupIllustration !== imageView || progressDialog?.isShowing != true) {
+                        imageView.alpha = 1f
+                        return@withEndAction
+                    }
+                    imageView.setImageResource(frames[progressIllustrationFrameIndex])
+                    imageView.animate().alpha(1f).setDuration(210).start()
+                    mainHandler.postDelayed(this, 900L)
+                }.start()
+            }
+        }
+        progressIllustrationRunnable = frameTask
+        mainHandler.postDelayed(frameTask, 900L)
+    }
+
+    private fun stopProgressIllustrationAnimation() {
+        progressIllustrationRunnable?.let { mainHandler.removeCallbacks(it) }
+        progressIllustrationRunnable = null
+        progressPopupIllustration?.animate()?.cancel()
+    }
+
     private fun showExtractionProgressPopup() {
-        mainHandler.removeCallbacksAndMessages(null)
+        stopProgressIllustrationAnimation()
         progressDialog?.dismiss()
         val dialog = Dialog(this)
         dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
@@ -2352,13 +2393,21 @@ class MainActivity : Activity() {
             }
             elevation = dp(16).toFloat()
         }
-        val icon = TextView(this).apply {
-            text = "✦"; textSize = 29f; gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(135, 105, 255), Color.rgb(86, 61, 182))).apply { cornerRadius = dp(22).toFloat() }
+        val illustration = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setImageResource(R.drawable.anim_loading_red)
+            background = GradientDrawable().apply {
+                setColor(Color.BLACK)
+                cornerRadius = dp(17).toFloat()
+                setStroke(dp(1), Color.rgb(87, 77, 137))
+            }
+            clipToOutline = true
+            contentDescription = "Animasi proses ekstraksi Ryuza"
+            alpha = 1f
         }
-        panel.addView(icon, LinearLayout.LayoutParams(dp(64), dp(64)))
+        panel.addView(illustration, LinearLayout.LayoutParams(-1, dp(166)).apply {
+            bottomMargin = dp(7)
+        })
         panel.addView(label("RYUZA EXTRACT ENGINE", 9f, Color.rgb(183, 163, 255), true).apply {
             gravity = Gravity.CENTER; letterSpacing = 0.13f; setPadding(0, dp(17), 0, dp(5))
         })
@@ -2418,7 +2467,9 @@ class MainActivity : Activity() {
         progressPopupPercent = percent
         progressPopupDetail = detail
         progressPopupStatus = status
-        progressPopupIcon = icon
+        progressPopupIllustration = illustration
+        dialog.setOnDismissListener { stopProgressIllustrationAnimation() }
+        startProgressIllustrationAnimation(illustration)
         panel.alpha = 0.92f
         panel.scaleX = 0.96f
         panel.scaleY = 0.96f
@@ -2436,23 +2487,25 @@ class MainActivity : Activity() {
     }
 
     private fun finishExtractionProgressPopup(success: Boolean, detail: String) {
+        stopProgressIllustrationAnimation()
         if (success) {
             progressPopupBar?.setProgress(100, true)
             progressPopupPercent?.text = "100%"
-            progressPopupIcon?.text = "✓"
-            progressPopupIcon?.setTextColor(Color.rgb(155, 255, 213))
             progressPopupStatus?.text = "Ekstraksi berhasil diselesaikan"
             progressPopupDetail?.text = detail
+            progressPopupIllustration?.setImageResource(R.drawable.anim_success_sukses)
         } else {
-            progressPopupIcon?.text = "!"
-            progressPopupIcon?.setTextColor(Color.rgb(255, 179, 155))
             progressPopupStatus?.text = "Ekstraksi tidak selesai"
             progressPopupDetail?.text = detail.take(150)
+            progressPopupIllustration?.setImageResource(
+                if (isLikelyZipReadError(detail)) R.drawable.anim_error_word else R.drawable.anim_failed_word
+            )
         }
-        progressPopupIcon?.animate()?.cancel()
-        progressPopupIcon?.animate()?.scaleX(1.22f)?.scaleY(1.22f)?.setDuration(180)?.withEndAction {
-            progressPopupIcon?.animate()?.scaleX(1f)?.scaleY(1f)?.setDuration(180)?.start()
-        }?.start()
+        progressPopupIllustration?.animate()?.cancel()
+        progressPopupIllustration?.alpha = 0.78f
+        progressPopupIllustration?.scaleX = 0.94f
+        progressPopupIllustration?.scaleY = 0.94f
+        progressPopupIllustration?.animate()?.alpha(1f)?.scaleX(1f)?.scaleY(1f)?.setDuration(380)?.start()
 
         // Leave the progress card visible briefly, then show a dedicated animated result popup.
         mainHandler.postDelayed({
@@ -2462,7 +2515,7 @@ class MainActivity : Activity() {
             progressPopupPercent = null
             progressPopupDetail = null
             progressPopupStatus = null
-            progressPopupIcon = null
+            progressPopupIllustration = null
             applyImmersiveMode()
             if (isFinishing || isDestroyed) return@postDelayed
             if (!success && isLikelyZipReadError(detail)) {
@@ -2748,6 +2801,28 @@ class MainActivity : Activity() {
         showAnimatedResultPopup(false, "ZIP ERROR", message, "Detail error: $shortDetail")
     }
 
+    private fun resultIllustrationFrames(success: Boolean, title: String): IntArray {
+        val normalized = title.uppercase(Locale.ROOT)
+        return when {
+            success -> intArrayOf(
+                R.drawable.anim_success_sukses,
+                R.drawable.anim_success_ok,
+                R.drawable.anim_success_card,
+                R.drawable.anim_thank_you
+            )
+            normalized.contains("PERINGATAN") || normalized.contains("TIDAK DITEMUKAN") ||
+                normalized.contains("TIDAK CUKUP") -> intArrayOf(
+                    R.drawable.anim_warning_word,
+                    R.drawable.anim_info_card
+                )
+            normalized.contains("ERROR") || normalized.contains("ZIP") || normalized.contains("VALIDASI") -> intArrayOf(
+                R.drawable.anim_error_word,
+                R.drawable.anim_error_card
+            )
+            else -> intArrayOf(R.drawable.anim_failed_word)
+        }
+    }
+
     /** Animated, reusable result dialog for completed or failed workflows. */
     private fun showAnimatedResultPopup(success: Boolean, title: String, message: String, detail: String = "") {
         if (isFinishing || isDestroyed) return
@@ -2761,13 +2836,11 @@ class MainActivity : Activity() {
         val accent = if (success) Color.rgb(111, 235, 190) else Color.rgb(255, 139, 143)
         val panelColors = if (success) intArrayOf(Color.rgb(24, 58, 58), Color.rgb(15, 24, 42))
             else intArrayOf(Color.rgb(67, 35, 53), Color.rgb(22, 23, 43))
-        val iconColors = if (success) intArrayOf(Color.rgb(42, 169, 133), Color.rgb(34, 104, 111))
-            else intArrayOf(Color.rgb(223, 91, 111), Color.rgb(142, 61, 103))
 
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(22), dp(22), dp(22), dp(20))
+            setPadding(dp(18), dp(18), dp(18), dp(18))
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, panelColors).apply {
                 cornerRadius = dp(27).toFloat()
                 setStroke(dp(1), if (success) Color.rgb(66, 151, 132) else Color.rgb(151, 78, 103))
@@ -2779,29 +2852,34 @@ class MainActivity : Activity() {
             translationY = dp(18).toFloat()
         }
 
-        val icon = TextView(this).apply {
-            text = if (success) "✓" else "!"
-            textSize = 34f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, iconColors).apply {
-                cornerRadius = dp(24).toFloat()
-                setStroke(dp(1), Color.argb(110, 255, 255, 255))
+        val illustrationFrames = resultIllustrationFrames(success, title)
+        val illustration = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setImageResource(illustrationFrames.first())
+            background = GradientDrawable().apply {
+                setColor(Color.BLACK)
+                cornerRadius = dp(17).toFloat()
+                setStroke(dp(1), if (success) Color.rgb(66, 151, 132) else Color.rgb(151, 78, 103))
             }
-            elevation = dp(8).toFloat()
+            clipToOutline = true
+            contentDescription = if (success) "Ilustrasi proses berhasil" else "Ilustrasi proses gagal atau error"
+            alpha = 0f
+            scaleX = 0.92f
+            scaleY = 0.92f
         }
-        panel.addView(icon, LinearLayout.LayoutParams(dp(72), dp(72)))
+        panel.addView(illustration, LinearLayout.LayoutParams(-1, dp(158)).apply {
+            bottomMargin = dp(7)
+        })
 
         panel.addView(label("RYUZA OFFICIAL  •  ${if (success) "SUCCESS REPORT" else "SYSTEM NOTICE"}", 9f, accent, true).apply {
             gravity = Gravity.CENTER
             letterSpacing = 0.15f
-            setPadding(0, dp(16), 0, dp(6))
+            setPadding(0, dp(9), 0, dp(5))
         })
         panel.addView(label(title, 20f, Color.WHITE, true).apply {
             gravity = Gravity.CENTER
             textAlignment = View.TEXT_ALIGNMENT_CENTER
-            setPadding(0, 0, 0, dp(7))
+            setPadding(0, 0, 0, dp(6))
         })
 
         val messageScroll = ScrollView(this).apply {
@@ -2814,12 +2892,12 @@ class MainActivity : Activity() {
                 setPadding(dp(3), dp(3), dp(3), dp(5))
             })
         }
-        panel.addView(messageScroll, LinearLayout.LayoutParams(-1, dp(if (message.length > 210) 230 else 150)))
+        panel.addView(messageScroll, LinearLayout.LayoutParams(-1, dp(if (message.length > 210) 145 else 108)))
 
         if (detail.isNotBlank()) {
             val detailBox = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(12), dp(10), dp(12), dp(10))
+                setPadding(dp(12), dp(9), dp(12), dp(9))
                 background = rounded(Color.rgb(12, 20, 36), 14).apply {
                     setStroke(dp(1), Color.rgb(59, 70, 96))
                 }
@@ -2827,7 +2905,7 @@ class MainActivity : Activity() {
             detailBox.addView(label(detail, 9.5f, Color.rgb(162, 179, 207), false).apply {
                 setLineSpacing(dp(2).toFloat(), 1.02f)
             })
-            panel.addView(detailBox, params(top = 8))
+            panel.addView(detailBox, params(top = 7))
         }
 
         val closeButton = Button(this).apply {
@@ -2843,13 +2921,31 @@ class MainActivity : Activity() {
             }
             setOnClickListener { dialog.dismiss() }
         }
-        panel.addView(closeButton, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(15) })
+        panel.addView(closeButton, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(12) })
+
+        var frameIndex = 0
+        lateinit var illustrationCycle: Runnable
+        illustrationCycle = object : Runnable {
+            override fun run() {
+                if (!dialog.isShowing || illustrationFrames.size <= 1) return
+                val nextFrame = (frameIndex + 1) % illustrationFrames.size
+                illustration.animate().alpha(0f).setDuration(180).withEndAction {
+                    if (!dialog.isShowing) return@withEndAction
+                    frameIndex = nextFrame
+                    illustration.setImageResource(illustrationFrames[frameIndex])
+                    illustration.animate().alpha(1f).setDuration(220).start()
+                    mainHandler.postDelayed(this, 1350L)
+                }.start()
+            }
+        }
 
         dialog.setContentView(panel)
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         dialog.window?.setDimAmount(0.76f)
         dialog.setOnDismissListener {
+            mainHandler.removeCallbacks(illustrationCycle)
+            illustration.animate().cancel()
             if (resultPopupDialog === dialog) resultPopupDialog = null
             applyImmersiveMode()
         }
@@ -2861,12 +2957,11 @@ class MainActivity : Activity() {
 
         panel.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
             .setDuration(260).setInterpolator(DecelerateInterpolator()).start()
-        icon.scaleX = 0.72f
-        icon.scaleY = 0.72f
-        icon.animate().scaleX(1.08f).scaleY(1.08f).rotation(if (success) 360f else -10f)
+        illustration.animate().alpha(1f).scaleX(1.025f).scaleY(1.025f)
             .setDuration(420).setInterpolator(DecelerateInterpolator()).withEndAction {
-                icon.animate().scaleX(1f).scaleY(1f).rotation(0f).setDuration(180).start()
+                illustration.animate().scaleX(1f).scaleY(1f).setDuration(320).start()
             }.start()
+        if (illustrationFrames.size > 1) mainHandler.postDelayed(illustrationCycle, 1450L)
         if (!success) {
             panel.postDelayed({
                 if (dialog.isShowing) {
