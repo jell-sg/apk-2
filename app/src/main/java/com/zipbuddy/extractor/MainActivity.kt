@@ -272,7 +272,7 @@ class MainActivity : Activity() {
             .daemon(false)
             .processNameSuffix("ryuza_extract")
             .debuggable(false)
-            .version(22)
+            .version(24)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -1782,6 +1782,7 @@ class MainActivity : Activity() {
                     folderSummary.text = "Tidak ada folder yang bisa dipilih."
                     folderContainer.removeAllViews(); extractButton.isEnabled = false
                     addError("Validasi ZIP", message)
+                    if (isLikelyZipReadError(message)) showZipRepairInstructions(message)
                     scanButton.isEnabled = true
                     setStatus("Validasi ZIP gagal", false)
                     runPendingShizukuActions()
@@ -1885,6 +1886,7 @@ class MainActivity : Activity() {
                     storageStatusText.text = "Storage Checker gagal: $message"
                     setStatus("Preview ekstraksi gagal", false)
                     addError("Preview / Storage Checker", message)
+                    if (isLikelyZipReadError(message)) showZipRepairInstructions(message)
                     runPendingShizukuActions()
                 }
             } finally {
@@ -2324,7 +2326,8 @@ class MainActivity : Activity() {
                     finishExtractionProgressPopup(false, message)
                     setStatus("Ekstraksi gagal", false)
                     addError("Ekstraksi", message)
-                    showFinishedNotification("Ekstraksi gagal", message)
+                    if (isLikelyZipReadError(message)) showZipRepairInstructions(message)
+                    else showFinishedNotification("Ekstraksi gagal", message)
                     isExtracting = false
                     scanButton.isEnabled = true
                     setFolderChecksEnabled(true)
@@ -2486,6 +2489,48 @@ class MainActivity : Activity() {
             val time = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(item.optLong("time")))
             historyContainer.addView(label("✓  ${item.optString("file")}\n    $time", 12f, Color.rgb(220, 226, 245), false).apply { setPadding(0, dp(9), 0, dp(4)) })
         }
+    }
+
+    private fun isLikelyZipReadError(message: String): Boolean {
+        val value = message.lowercase(Locale.ROOT)
+        return listOf(
+            "zip tidak dapat dibuka", "zip tidak valid", "gagal membaca item",
+            "gagal mendekompresi", "gagal mengekstrak", "arsip tidak memiliki item",
+            "format zip tidak dikenali", "central directory", "end of central directory",
+            "unsupported compression", "metode kompresi", "encrypted", "terenkripsi",
+            "unexpected end of zip", "invalid zip", "zip end header"
+        ).any { value.contains(it) }
+    }
+
+    private fun showZipRepairInstructions(detail: String) {
+        val shortDetail = detail.replace('\n', ' ').take(260)
+        val message = "File ZIP ini tidak bisa dibaca oleh Ryuza Official Script.\n\n" +
+            "Silakan perbaiki melalui ZArchiver:\n" +
+            "1. Buka file ZIP yang error di ZArchiver.\n" +
+            "2. Pilih Ekstrak ke… lalu tunggu sampai selesai. Jika diminta password, masukkan password yang benar.\n" +
+            "3. Tekan lama folder hasil ekstrak.\n" +
+            "4. Pilih Kompresi / Compress.\n" +
+            "5. Pilih format ZIP biasa (bukan RAR/7z), lalu buat arsip baru.\n" +
+            "6. Kembali ke Ryuza, pindai dan pasang file ZIP yang baru.\n\n" +
+            "Detail: $shortDetail"
+
+        val notificationAllowed = Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (notificationAllowed) {
+            postNotification("ZIP error", "Ekstrak di ZArchiver, lalu kompres ulang folder menjadi ZIP.")
+        }
+        if (isFinishing || isDestroyed) return
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("ZIP error")
+            .setMessage(message)
+            .setPositiveButton("MENGERTI", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(Color.rgb(157, 135, 255))
+            applyImmersiveToWindow(dialog.window)
+        }
+        dialog.show()
+        applyImmersiveToWindow(dialog.window)
     }
 
     private fun addError(title: String, message: String) {

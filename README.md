@@ -1,4 +1,4 @@
-# Ryuza Official Script v2.1.6 — Direct Install from Downloads
+# Ryuza Official Script v2.1.8 — ZIP Error Recovery Help
 
 Aplikasi Android untuk memindai dan mengekstrak folder asset dari ZIP ke lokasi Mobile Legends melalui Shizuku.
 
@@ -35,6 +35,16 @@ Seluruh katalog dan dialog interaktif berjalan sebagai komponen Android Kotlin; 
 - Tombol **Pasang Script** pada setiap ZIP memilih arsip, memvalidasi folder asset, dan menjalankan pemasangan otomatis jika tidak ada file yang bentrok. Jika ada konflik, pengguna memilih untuk melewati atau menimpa file lama.
 - Pemilihan ZIP manual tetap tersedia pada halaman Scanner untuk file dari lokasi lain.
 - Bottom navigation tujuh tab dengan horizontal scroll pada layar sempit.
+
+
+## ZIP Reader Compatibility (v2.1.7)
+
+Pemindai sekarang memakai `ZipFile` yang membaca Central Directory sebagai metode utama, sehingga variasi ZIP standar seperti ZIP64 dan data descriptor dapat dikenali oleh runtime Android. Untuk file provider yang memberikan descriptor non-seekable, file disalin sementara lalu dibaca. Jika Central Directory tidak standar tetapi local file records masih dapat dibaca, aplikasi mencoba fallback `ZipInputStream`. Error ekstraksi menyebut nama entry dan metode kompresinya. ZIP ber-password/encrypted atau metode kompresi yang tidak didukung runtime Android masih dapat gagal.
+
+
+## ZIP Error Recovery (v2.1.8)
+
+Jika ZIP gagal dibaca karena struktur arsip, data entry, enkripsi, atau metode kompresi yang tidak didukung, aplikasi menampilkan dialog **ZIP error**. Dialog berisi langkah untuk mengekstrak arsip melalui ZArchiver, lalu mengompres folder hasil ekstrak kembali menjadi ZIP biasa. Notifikasi sistem juga diberikan. Error izin, Shizuku, dan ruang penyimpanan tidak diarahkan ke prosedur perbaikan ZIP.
 
 ## Build
 
@@ -119,3 +129,11 @@ Folder pemindaian: `/storage/emulated/0/Download` (termasuk subfolder hingga ked
 - Setelah tombol ditekan, ZIP langsung dipilih dan divalidasi di Scanner. Jika tidak ada konflik, proses pemasangan berjalan otomatis setelah pemeriksaan ruang penyimpanan.
 - Jika ada file tujuan yang bentrok, pengguna tetap dapat memilih **Lewati File Lama** atau **Timpa File Lama**.
 - Target tetap `/storage/emulated/0/Android/data/com.mobile.legends/files/dragon2017/assets`.
+
+## Historical changelog: v2.1.7 — ZIP Reader Compatibility
+
+- Replaced single-pass-only ZIP scanning with central-directory-based `ZipFile` reading.
+- Added temporary-file staging for non-seekable content descriptors and a local-header streaming fallback.
+- Added per-entry decompression errors that include the entry name and compression method.
+- Bumped the Shizuku UserService generation to 23 to ensure the updated ZIP reader is loaded.
+- Password-encrypted archives and unsupported compression methods may still require an extended ZIP library.
