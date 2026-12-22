@@ -1,4 +1,4 @@
-# Ryuza Official Script v2.2.0
+# Ryuza Official Script v2.2.2 v2.2.1
 
 Animated success/failure result popups are added for ZIP scanning, validation, preview errors, and script installation.
 
@@ -50,6 +50,15 @@ Pemindai sekarang memakai `ZipFile` yang membaca Central Directory sebagai metod
 
 Jika ZIP gagal dibaca karena struktur arsip, data entry, enkripsi, atau metode kompresi yang tidak didukung, aplikasi menampilkan dialog **ZIP error**. Dialog berisi langkah untuk mengekstrak arsip melalui ZArchiver, lalu mengompres folder hasil ekstrak kembali menjadi ZIP biasa. Notifikasi sistem juga diberikan. Error izin, Shizuku, dan ruang penyimpanan tidak diarahkan ke prosedur perbaikan ZIP.
 
+
+
+## QRIS Image Update (v2.2.1)
+
+- Replaced the QRIS graphic with the latest image supplied for Ryuza Official.
+- The support popup now loads the bundled drawable directly instead of downloading QRIS from an external image URL.
+- The paid-download QRIS popup uses the same bundled image.
+- Adjusted the image display area to preserve the full portrait card without cropping.
+
 ## Build
 
 Project menggunakan Android Gradle Plugin dan Kotlin JVM target 17. Jalankan workflow GitHub Actions `Build Android APK` untuk membangun APK. Build APK belum diverifikasi di lingkungan pembuatan ZIP ini.
@@ -73,7 +82,7 @@ The website's separate Firebase statistics listener was not copied into the APK.
 - 192 catalog entries and 1,319 replace choices are bundled locally; catalogue metadata remains available offline.
 - Skin thumbnails require internet access and are fetched asynchronously from image URLs embedded in the source catalogue.
 - External file links, YouTube, WhatsApp, Saweria, Play Store and SFile links open through Android intents.
-- The paid-link option shows the QRIS image bundled in the APK and prepares a WhatsApp message for payment proof.
+- Both the paid-download QRIS popup and the support QRIS popup show the same image bundled locally in the APK. The QRIS no longer depends on an external image URL or internet access to load; the paid-download popup still prepares a WhatsApp message for payment proof.
 - Catalog favorite/history/selection values are saved in app SharedPreferences.
 
 
@@ -150,3 +159,7 @@ Folder pemindaian: `/storage/emulated/0/Download` (termasuk subfolder hingga ked
 - Pengguna dianggap online bila heartbeat terakhir berumur maksimal 90 detik. Setelah force-stop, perangkat mati, atau koneksi hilang, status akan hilang otomatis setelah jendela tersebut.
 - Data presence tidak menyimpan serial key asli. Tiap akun hanya dapat menulis sesi miliknya sendiri; pembacaan seluruh daftar presence hanya untuk admin.
 - **Penting:** publikasikan `database.rules.json` terbaru di Firebase Console → Realtime Database → Rules dan deploy Hosting admin page agar statistik dapat berfungsi.
+
+
+## Katalog image cache (v2.2.2)
+Gambar katalog disimpan ke penyimpanan internal aplikasi dan dipakai kembali ketika katalog dibuka lagi. Cache bertahan saat aplikasi ditutup/restart, dengan batas sekitar 180 MB. Menghapus data aplikasi atau uninstall akan menghapus cache.

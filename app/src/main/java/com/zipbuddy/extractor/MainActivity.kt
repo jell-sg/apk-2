@@ -49,9 +49,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import rikka.shizuku.Shizuku
 import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.KeyStore
+import java.security.MessageDigest
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -1541,27 +1543,104 @@ class MainActivity : Activity() {
         setOnClickListener { tapFeedback(this); action() }
     }
 
+    /**
+     * Disk cache lives in filesDir (not cacheDir), so it survives closing/reopening the app
+     * and normal Android cache cleanup. It is removed only when app data is cleared/uninstalled.
+     */
+    private val catalogDiskCacheDir: File by lazy {
+        File(filesDir, "catalog_image_cache").apply { if (!exists()) mkdirs() }
+    }
+
+    private fun catalogImageCacheFile(imageUrl: String): File {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(imageUrl.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        return File(catalogDiskCacheDir, "$digest.img")
+    }
+
     private fun loadCatalogImage(imageUrl: String, target: ImageView) {
         if (imageUrl.isBlank()) return
-        val cachedBitmap = catalogImageCache.get(imageUrl)
-        if (cachedBitmap != null) {
-            target.setImageBitmap(cachedBitmap)
+        target.tag = imageUrl
+
+        // Fast path: in-memory cache for images already shown in this app session.
+        catalogImageCache.get(imageUrl)?.let {
+            target.setImageBitmap(it)
             return
         }
+
         catalogImageExecutor.execute {
             var connection: HttpURLConnection? = null
+            var bitmap: Bitmap? = null
             try {
-                connection = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 10000; readTimeout = 14000; instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "Mozilla/5.0 RyuzaOfficialScript")
+                val diskFile = catalogImageCacheFile(imageUrl)
+
+                // Persistent cache first: reopening the catalog does not download again.
+                if (diskFile.isFile && diskFile.length() > 0L) {
+                    bitmap = BitmapFactory.decodeFile(diskFile.absolutePath)
+                    if (bitmap == null) diskFile.delete() // Corrupt/incomplete cache: redownload once.
                 }
-                val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) }
-                if (bitmap != null) {
-                    catalogImageCache.put(imageUrl, bitmap)
-                    runOnUiThread { if (target.tag == imageUrl) target.setImageBitmap(bitmap) }
+
+                if (bitmap == null) {
+                    connection = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 10000
+                        readTimeout = 20000
+                        instanceFollowRedirects = true
+                        setRequestProperty("User-Agent", "Mozilla/5.0 RyuzaOfficialScript")
+                    }
+                    val tempFile = File(catalogDiskCacheDir, "${diskFile.name}.part")
+                    try {
+                        connection.inputStream.use { input ->
+                            FileOutputStream(tempFile).use { output -> input.copyTo(output) }
+                        }
+                        // Only promote a complete, decodable image into the persistent cache.
+                        bitmap = BitmapFactory.decodeFile(tempFile.absolutePath)
+                        if (bitmap != null) {
+                            if (!tempFile.renameTo(diskFile)) {
+                                tempFile.copyTo(diskFile, overwrite = true)
+                                tempFile.delete()
+                            }
+                            catalogImageCache.put(imageUrl, bitmap!!)
+                            trimCatalogDiskCache(maxBytes = 180L * 1024L * 1024L)
+                        } else {
+                            tempFile.delete()
+                        }
+                    } catch (e: Exception) {
+                        tempFile.delete()
+                        throw e
+                    }
+                } else {
+                    catalogImageCache.put(imageUrl, bitmap!!)
                 }
-            } catch (_: Exception) { }
-            finally { connection?.disconnect() }
+
+                val loadedBitmap = bitmap
+                if (loadedBitmap != null) {
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed && target.tag == imageUrl) {
+                            target.setImageBitmap(loadedBitmap)
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w("RyuzaCatalog", "Gagal memuat gambar katalog: ${e.message}")
+            } finally {
+                connection?.disconnect()
+            }
+        }
+    }
+
+    /** Keep the persistent catalog cache bounded without expiring images on every app exit. */
+    private fun trimCatalogDiskCache(maxBytes: Long) {
+        try {
+            val files = catalogDiskCacheDir.listFiles()?.filter { it.isFile && it.extension == "img" }
+                ?.sortedBy { it.lastModified() } ?: return
+            var total = files.sumOf { it.length() }
+            for (file in files) {
+                if (total <= maxBytes) break
+                val size = file.length()
+                if (file.delete()) total -= size
+            }
+        } catch (e: Exception) {
+            Log.w("RyuzaCatalog", "Cache cleanup dilewati: ${e.message}")
         }
     }
 
@@ -1613,7 +1692,8 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.WHITE)
             contentDescription = "QRIS pembayaran Ryuza Official"
         }
-        panel.addView(qr, LinearLayout.LayoutParams(dp(238), dp(296)).apply { bottomMargin = dp(12) })
+        // Keep the entire user-provided QRIS card visible without cropping.
+        panel.addView(qr, LinearLayout.LayoutParams(dp(228), dp(321)).apply { bottomMargin = dp(12) })
         panel.addView(label("Setelah pembayaran, tekan tombol WhatsApp dan kirim bukti pembayaran kepada admin.", 10f, Color.rgb(177, 190, 216), false).apply { gravity = Gravity.CENTER; setPadding(0, 0, 0, dp(11)) })
         panel.addView(primaryButton("SUDAH BAYAR  •  CHAT WHATSAPP") {
             val message = "Halo Admin Ryuza, saya sudah melakukan pembayaran QRIS Rp2.000.\n\nNama Skin: ${skin.title}\nReplace: ${option.name}\nLink replace: ${option.url}\n\nBerikut saya kirimkan bukti pembayarannya. Mohon bantu proses akses file tanpa link."
@@ -2837,9 +2917,11 @@ class MainActivity : Activity() {
             background = rounded(Color.WHITE, 15)
         }
         val qrImage = ImageView(this).apply {
-            contentDescription = "QRIS Ryuza Official"
+            contentDescription = "QRIS pembayaran Ryuza Official"
             scaleType = ImageView.ScaleType.FIT_CENTER
             setBackgroundColor(Color.WHITE)
+            // QRIS is packaged in the APK, so it is available instantly and offline.
+            setImageResource(R.drawable.ryuza_qris)
         }
         qrFrame.addView(qrImage, LinearLayout.LayoutParams(dp(218), dp(307)))
         panel.addView(qrFrame, LinearLayout.LayoutParams(-2, -2).apply {
@@ -2847,7 +2929,7 @@ class MainActivity : Activity() {
             bottomMargin = dp(7)
         })
 
-        val qrStatus = label("Memuat gambar QRIS…", 10f, Color.rgb(163, 174, 202), false).apply {
+        val qrStatus = label("QRIS Ryuza Official • Scan untuk mendukung", 10f, Color.rgb(180, 231, 211), false).apply {
             gravity = Gravity.CENTER
         }
         panel.addView(qrStatus)
@@ -2878,38 +2960,6 @@ class MainActivity : Activity() {
         dialog.window?.setLayout(minOf(dp(360), maxWidth), -2)
         applyImmersiveToWindow(dialog.window)
 
-        Thread {
-            var connection: HttpURLConnection? = null
-            try {
-                connection = (URL("https://i.ibb.co.com/yBg7SsKZ/image.png").openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 12000
-                    readTimeout = 15000
-                    instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "Mozilla/5.0 RyuzaOfficialScript")
-                }
-                if (connection.responseCode !in 200..299) {
-                    throw IllegalStateException("HTTP ${connection.responseCode}")
-                }
-                val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) }
-                    ?: throw IllegalStateException("Gambar QRIS tidak dapat dibaca")
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed && dialog.isShowing) {
-                        qrImage.setImageBitmap(bitmap)
-                        qrStatus.text = "QRIS Ryuza Official • Scan untuk mendukung"
-                        qrStatus.setTextColor(Color.rgb(180, 231, 211))
-                    }
-                }
-            } catch (_: Exception) {
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed && dialog.isShowing) {
-                        qrStatus.text = "QRIS gagal dimuat. Periksa koneksi internet."
-                        qrStatus.setTextColor(Color.rgb(255, 174, 153))
-                    }
-                }
-            } finally {
-                connection?.disconnect()
-            }
-        }.start()
     }
 
     private fun createNotificationChannel() {
