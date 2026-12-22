@@ -1,4 +1,6 @@
-# Ryuza Official Script v2.2.8
+# Ryuza Official Script v2.3.0
+
+Penyegaran antarmuka untuk rilis publik: layar aktivasi serial key kini menjadi fokus utama dengan tombol tempel clipboard, status lisensi yang jelas, dan animasi masuk yang halus. Halaman Beranda, Katalog, Folder Download, Pemindai ZIP, Riwayat, Komunitas, dan Pengaturan memakai bahasa Indonesia yang lebih ringkas, kartu konsisten, tombol premium, serta navigasi dengan transisi lembut.
 
 Popup status kini memakai 15 ilustrasi PNG transparan tanpa latar hitam. Pergantian ilustrasi menggunakan cross-fade agar halus tanpa efek berkedip. Aset tersimpan lokal di APK dan tidak memerlukan internet. Build GitHub Actions sekarang otomatis membersihkan file JPG lama yang memiliki nama resource sama dengan PNG transparan, lalu memeriksa duplikasi resource sebelum kompilasi.
 
@@ -21,13 +23,13 @@ Aplikasi Android untuk memindai dan mengekstrak folder asset dari ZIP ke lokasi 
 
 ## Halaman aplikasi
 
-- Home
-- Katalog Skin (native Android)
-- ZIP Download (scan ZIP dan pasang script langsung dari daftar Download)
-- Scanner
-- History (termasuk error report)
-- Community & APK Tools
-- Settings
+- Beranda dengan ringkasan status, statistik proses, dan akses cepat.
+- Katalog Skin (native Android) dengan pencarian, filter, dan pilihan replace.
+- Folder Download untuk memindai ZIP dan memasang script langsung.
+- Pemindai ZIP untuk pemeriksaan struktur, preview asset, dan pemasangan.
+- Riwayat pemasangan dan laporan masalah.
+- Komunitas, paket VIP, dan aplikasi pendukung.
+- Pengaturan tampilan, getaran tombol, Shizuku, dan lokasi asset.
 
 Seluruh katalog dan dialog interaktif berjalan sebagai komponen Android Kotlin; tidak menggunakan WebView untuk menampilkan katalog HTML.
 
@@ -193,3 +195,13 @@ Gambar katalog disimpan ke penyimpanan internal aplikasi dan dipakai kembali ket
 - `/presence` remains readable only by an account whose `/admins/{uid}` value is exactly `true`.
 - The APK sends a numeric timestamp estimated from Firebase's HTTP `Date` header.
 - Publish the bundled rules to the `skinml-8871f` Realtime Database. Admin statistics still count only active, non-expired license records.
+
+
+## Penyegaran antarmuka (v2.3.0)
+
+- Layar aktivasi lisensi disederhanakan dengan fokus pada kolom serial key, tombol tempel clipboard, status validasi, dan tautan bantuan admin.
+- Panel aktivasi dibatasi lebarnya agar proporsional di ponsel maupun tablet, dan dapat digulir saat keyboard terbuka.
+- Beranda memakai judul dan instruksi singkat, akses cepat, status koneksi, dan statistik yang mudah dipahami.
+- Seluruh halaman utama memakai istilah Bahasa Indonesia yang konsisten dan teks bantuan yang lebih ringkas.
+- Kartu, tombol utama/sekunder, navigasi, dan transisi antarhalaman diseragamkan untuk tampilan premium yang lebih halus.
+- Klaim pemasaran yang tidak dapat dijamin diubah menjadi keterangan kompatibilitas dan risiko yang lebih akurat.

@@ -389,80 +389,167 @@ class MainActivity : Activity() {
         target.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
     }
 
-    /** The app never opens its extractor UI until the server confirms the license. */
+    /** Premium license gate: minimal copy, clear focus on serial activation. */
     private fun showLicenseGate(prefill: String = "") {
         licenseVerified = false
         mainHandler.removeCallbacks(periodicLicenseCheck)
-        val root = LinearLayout(this).apply {
+
+        val root = ScrollView(this).apply {
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_NEVER
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(6, 10, 22), Color.rgb(13, 19, 39), Color.rgb(20, 18, 48)))
+        }
+        val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(24), dp(24), dp(24), dp(24))
-            setBackgroundColor(Color.rgb(9, 12, 27))
+            setPadding(dp(22), dp(28), dp(22), dp(28))
+            clipChildren = false
+            clipToPadding = false
         }
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(24), dp(22), dp(22))
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(22), dp(25), dp(22), dp(22))
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(30, 35, 58), Color.rgb(22, 25, 47))).apply {
-                cornerRadius = dp(25).toFloat()
-                setStroke(dp(1), Color.rgb(92, 74, 153))
+                intArrayOf(Color.rgb(24, 33, 57), Color.rgb(16, 23, 42))).apply {
+                cornerRadius = dp(27).toFloat()
+                setStroke(dp(1), Color.rgb(65, 79, 117))
             }
+            elevation = dp(8).toFloat()
         }
-        val mark = TextView(this).apply {
-            text = "R"
-            textSize = 30f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            typeface = Typeface.DEFAULT_BOLD
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(137, 103, 255), Color.rgb(79, 54, 174))).apply { cornerRadius = dp(20).toFloat() }
-        }
-        panel.addView(mark, LinearLayout.LayoutParams(dp(68), dp(68)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(17) })
-        panel.addView(label("RYUZA OFFICIAL SCRIPT", 19f, Color.WHITE, true).apply { gravity = Gravity.CENTER })
-        panel.addView(label("LICENSE ACTIVATION", 10f, Color.rgb(181, 160, 255), true).apply {
-            gravity = Gravity.CENTER; letterSpacing = 0.15f; setPadding(0, dp(7), 0, dp(12))
-        })
-        panel.addView(label(
-            "Masukkan serial key untuk membuka aplikasi. Serial key akan diperiksa melalui Firebase. Pastikan perangkat terhubung ke internet.",
-            12f, Color.rgb(190, 199, 222), false
-        ).apply { gravity = Gravity.CENTER; setLineSpacing(dp(2).toFloat(), 1f) })
 
+        panel.addView(mascotBadge(82), LinearLayout.LayoutParams(dp(82), dp(82)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            bottomMargin = dp(15)
+        })
+        panel.addView(pill("OFFICIAL ACCESS", Color.rgb(43, 38, 83), Color.rgb(205, 194, 255)))
+        panel.addView(label("Ryuza Official", 25f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(11), 0, dp(3))
+            letterSpacing = -0.02f
+        })
+        panel.addView(label("Aktivasi lisensi", 13f, Color.rgb(173, 188, 218), true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(18))
+        })
+
+        val inputLabel = label("SERIAL KEY", 10f, Color.rgb(173, 188, 218), true).apply {
+            letterSpacing = 0.12f
+            setPadding(dp(2), 0, 0, dp(8))
+        }
+        panel.addView(inputLabel, LinearLayout.LayoutParams(-1, -2))
+
+        val inputRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(10, 17, 32))
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), Color.rgb(73, 91, 130))
+            }
+            setPadding(dp(13), dp(3), dp(5), dp(3))
+        }
         val input = EditText(this).apply {
             setSingleLine(true)
-            hint = "RYS-XXXX-XXXX-XXXX-XXXX-XXXX"
+            hint = "XXXX-XXXX-XXXX-XXXX"
             setText(prefill)
-            textSize = 14f
+            textSize = 15f
+            letterSpacing = 0.055f
             setTextColor(Color.WHITE)
-            setHintTextColor(Color.rgb(120, 131, 160))
+            setHintTextColor(Color.rgb(105, 122, 154))
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-            background = GradientDrawable().apply {
-                setColor(Color.rgb(14, 20, 39)); cornerRadius = dp(14).toFloat()
-                setStroke(dp(1), Color.rgb(67, 76, 111))
-            }
+            background = ColorDrawable(Color.TRANSPARENT)
+            setPadding(dp(2), dp(13), dp(4), dp(13))
+            filters = arrayOf<android.text.InputFilter>(android.text.InputFilter.LengthFilter(64))
         }
         licenseInput = input
-        panel.addView(input, params(top = 18))
+        inputRow.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
+        val pasteButton = TextView(this).apply {
+            text = "TEMPEL"
+            textSize = 9f
+            letterSpacing = 0.04f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(215, 207, 255))
+            setPadding(dp(11), dp(12), dp(11), dp(12))
+            background = rounded(Color.rgb(47, 49, 91), 12)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                try {
+                    val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    val pasted = clipboard.primaryClip?.takeIf { it.itemCount > 0 }
+                        ?.getItemAt(0)?.coerceToText(this@MainActivity)?.toString()?.trim()
+                    if (!pasted.isNullOrBlank()) {
+                        input.setText(pasted)
+                        input.setSelection(input.text?.length ?: 0)
+                        updateLicenseStatus("Serial key ditempel. Tekan Aktifkan untuk melanjutkan.", true)
+                    } else updateLicenseStatus("Clipboard belum berisi serial key.", false)
+                } catch (_: Exception) {
+                    updateLicenseStatus("Tidak dapat membaca clipboard. Tempel serial key secara manual.", false)
+                }
+            }
+        }
+        inputRow.addView(pasteButton, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(5) })
+        panel.addView(inputRow, LinearLayout.LayoutParams(-1, -2))
 
-        val status = label("Internet diperlukan untuk memeriksa lisensi.", 11f, Color.rgb(155, 168, 197), false).apply {
-            gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(4))
+        val status = label("Masukkan serial key untuk membuka aplikasi.", 11f, Color.rgb(162, 178, 207), false).apply {
+            gravity = Gravity.CENTER
+            maxLines = 3
+            setLineSpacing(dp(2).toFloat(), 1f)
+            setPadding(dp(11), dp(11), dp(11), dp(11))
+            background = rounded(Color.rgb(14, 27, 47), 12)
         }
         licenseStatusText = status
-        panel.addView(status)
+        panel.addView(status, LinearLayout.LayoutParams(-1, -2))
 
-        val action = primaryButton("VERIFIKASI SERIAL KEY") {
+        val action = primaryButton("AKTIFKAN AKSES  →") {
             val serial = input.text?.toString().orEmpty().trim()
-            if (serial.isBlank()) updateLicenseStatus("Masukkan serial key terlebih dahulu.", false)
+            if (serial.isBlank()) updateLicenseStatus("Serial key belum diisi.", false)
             else verifySerialKey(serial, automatic = false)
-        }
+        }.apply { minHeight = dp(52); textSize = 13f }
         licenseActionButton = action
-        panel.addView(action, params(top = 13))
-        panel.addView(label("Gunakan serial key yang diberikan admin. Masa aktif dan status key dikontrol dari Firebase.",
-            10f, Color.rgb(125, 139, 171), false).apply { gravity = Gravity.CENTER; setPadding(0, dp(14), 0, 0) })
-        root.addView(panel, LinearLayout.LayoutParams(-1, -2))
+        panel.addView(action, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(12) })
+
+        val help = label("Belum punya serial key? Hubungi admin", 10f, Color.rgb(180, 170, 235), true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(18), 0, dp(5))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { showSupportDialog() }
+        }
+        panel.addView(help, LinearLayout.LayoutParams(-1, -2))
+        panel.addView(label("Lisensi diverifikasi secara online • Ryuza Official", 9f, Color.rgb(112, 129, 160), false).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, 0)
+        })
+
+        outer.addView(panel, LinearLayout.LayoutParams(minOf(dp(460), resources.displayMetrics.widthPixels - dp(44)), -2))
+        outer.addView(label("SCRIPT MANAGER  ·  PREMIUM EXPERIENCE", 9f, Color.rgb(100, 117, 151), true).apply {
+            gravity = Gravity.CENTER
+            letterSpacing = 0.08f
+            setPadding(0, dp(22), 0, 0)
+        })
+        root.addView(outer, ScrollView.LayoutParams(-1, -1))
         setContentView(root)
         applyImmersiveMode()
+        panel.alpha = 0f
+        panel.translationY = dp(18).toFloat()
+        panel.scaleX = 0.985f
+        panel.scaleY = 0.985f
+        panel.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+            .setDuration(480L).setInterpolator(DecelerateInterpolator()).start()
+        input.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
+                val serial = input.text?.toString().orEmpty().trim()
+                if (serial.isBlank()) updateLicenseStatus("Serial key belum diisi.", false)
+                else verifySerialKey(serial, automatic = false)
+                true
+            } else false
+        }
     }
 
     private fun updateLicenseStatus(message: String, success: Boolean) {
@@ -475,7 +562,7 @@ class MainActivity : Activity() {
     private fun setLicenseBusy(busy: Boolean) {
         runOnUiThread {
             licenseActionButton?.isEnabled = !busy
-            licenseActionButton?.text = if (busy) "MEMERIKSA…" else "VERIFIKASI SERIAL KEY"
+            licenseActionButton?.text = if (busy) "MEMERIKSA LISENSI…" else "AKTIFKAN AKSES  →"
             licenseInput?.isEnabled = !busy
         }
     }
@@ -483,6 +570,12 @@ class MainActivity : Activity() {
     private fun verifySerialKey(serialValue: String, automatic: Boolean) {
         val serial = serialValue.trim().uppercase().replace(Regex("\\s+"), "")
         if (licenseCheckInProgress) return
+        if (!automatic) {
+            try {
+                val imm = getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+                licenseInput?.let { imm.hideSoftInputFromWindow(it.windowToken, 0); it.clearFocus() }
+            } catch (_: Exception) { }
+        }
         val appWasAlreadyOpen = licenseVerified
         licenseCheckInProgress = true
         setLicenseBusy(true)
@@ -675,7 +768,7 @@ class MainActivity : Activity() {
         val uid = activeLicenseUid
         val idToken = activeLicenseIdToken
         if (uid.isNullOrBlank() || idToken.isNullOrBlank()) {
-            if (online) updatePresenceStatus("Statistik pengguna: belum ada sesi lisensi aktif", false)
+            if (online) updatePresenceStatus("Status online: belum ada sesi lisensi aktif", false)
             return
         }
         val sessionId = presenceSessionId
@@ -684,17 +777,17 @@ class MainActivity : Activity() {
                 try {
                     firebaseWritePresence(uid, sessionId, idToken, online)
                     Log.i("RyuzaPresence", "Presence update OK (online=$online, uid=$uid)")
-                    updatePresenceStatus(if (online) "Statistik pengguna: TERHUBUNG ke Firebase" else "Statistik pengguna: OFFLINE", true)
+                    updatePresenceStatus(if (online) "Status online: TERHUBUNG" else "Status online: OFFLINE", true)
                 } catch (error: Exception) {
                     val detail = (error.message ?: error.javaClass.simpleName).take(110)
                     Log.w("RyuzaPresence", "Presence update failed (online=$online): $detail", error)
-                    updatePresenceStatus("Statistik pengguna: GAGAL • $detail", false)
+                    updatePresenceStatus("Status online: GAGAL • $detail", false)
                 }
             }
         } catch (error: Exception) {
             val detail = error.message ?: "executor tidak tersedia"
             Log.w("RyuzaPresence", "Presence executor is unavailable", error)
-            if (online) updatePresenceStatus("Statistik pengguna: GAGAL • $detail", false)
+            if (online) updatePresenceStatus("Status online: GAGAL • $detail", false)
         }
     }
 
@@ -855,7 +948,6 @@ class MainActivity : Activity() {
         // Build the diagnostic row first, then send an immediate heartbeat so its result is visible.
         if (activityInForeground && licenseVerified) startPresenceHeartbeat()
         mainHandler.postDelayed({ if (!isFinishing && licenseVerified) checkShizuku() }, 450L)
-        showSupportDialog()
     }
 
     private fun buildUi() {
@@ -905,9 +997,9 @@ class MainActivity : Activity() {
     }
 
     private fun addPageHeader(content: LinearLayout, eyebrow: String, title: String, subtitle: String) {
-        content.addView(label(eyebrow, 10f, Color.rgb(169, 145, 255), true).apply { letterSpacing = 0.14f })
-        content.addView(label(title, 27f, Color.WHITE, true).apply { setPadding(0, dp(4), 0, dp(5)) })
-        content.addView(label(subtitle, 12f, Color.rgb(153, 165, 196), false))
+        content.addView(label(eyebrow, 9f, Color.rgb(157, 166, 205), true).apply { letterSpacing = 0.16f })
+        content.addView(label(title, 26f, Color.WHITE, true).apply { setPadding(0, dp(5), 0, dp(5)); letterSpacing = -0.015f })
+        content.addView(label(subtitle, 11f, Color.rgb(159, 174, 201), false).apply { setLineSpacing(dp(2).toFloat(), 1f) })
     }
 
     private fun mascotBadge(sizeDp: Int, animated: Boolean = false): FrameLayout {
@@ -950,9 +1042,9 @@ class MainActivity : Activity() {
         header.addView(mascotBadge(48), LinearLayout.LayoutParams(dp(48), dp(48)))
         val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(11), 0, 0, 0) }
         texts.addView(label("RYUZA OFFICIAL", 13f, Color.WHITE, true))
-        texts.addView(label("SCRIPT  •  NEBULA EDITION", 9f, Color.rgb(153, 165, 196), true))
+        texts.addView(label("SCRIPT MANAGER", 9f, Color.rgb(153, 165, 196), true))
         header.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(pill("PREMIUM", Color.rgb(42, 34, 81), Color.rgb(201, 185, 255)))
+        header.addView(pill("OFFICIAL", Color.rgb(35, 50, 72), Color.rgb(166, 216, 255)))
         return header
     }
 
@@ -980,13 +1072,13 @@ class MainActivity : Activity() {
             clipToPadding = false
         }
         val heroCopy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        heroCopy.addView(label("SMART ZIP EXTRACTOR", 9f, Color.rgb(220, 210, 255), true).apply { letterSpacing = 0.13f })
-        heroCopy.addView(label("Your ZIPs,\nYour Control.", 24f, Color.WHITE, true).apply { setPadding(0, dp(8), 0, 0); setLineSpacing(dp(1).toFloat(), 1f) })
+        heroCopy.addView(label("SCRIPT MANAGER", 9f, Color.rgb(220, 210, 255), true).apply { letterSpacing = 0.15f })
+        heroCopy.addView(label("Pasang Script\nLebih Praktis.", 23f, Color.WHITE, true).apply { setPadding(0, dp(8), 0, 0); setLineSpacing(dp(1).toFloat(), 1f) })
         heroTop.addView(heroCopy, LinearLayout.LayoutParams(0, -2, 1f))
         heroTop.addView(mascotBadge(98, animated = true), LinearLayout.LayoutParams(dp(98), dp(98)).apply { marginStart = dp(7) })
         hero.addView(heroTop)
-        hero.addView(label("Deteksi folder ZIP dan ekstrak asset Mobile Legends dengan satu alur yang praktis.", 12f, Color.rgb(211, 209, 238), false).apply { setPadding(0, dp(10), 0, 0) })
-        val heroButton = primaryButton("BUKA SMART SCANNER  →") {
+        hero.addView(label("Pindai ZIP, pilih asset, lalu pasang langsung ke folder game.", 11f, Color.rgb(211, 219, 241), false).apply { setPadding(0, dp(10), 0, 0); setLineSpacing(dp(2).toFloat(), 1f) })
+        val heroButton = primaryButton("MULAI SCAN ZIP  →") {
             selectPage(3)
             if (zipUri == null) chooseZip()
         }
@@ -997,11 +1089,17 @@ class MainActivity : Activity() {
         val statusRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val statusDot = TextView(this).apply { text = "●"; textSize = 13f; setTextColor(Color.rgb(87, 220, 163)) }
         statusRow.addView(statusDot)
-        statusText = label("Memeriksa koneksi Shizuku…", 12f, Color.rgb(225, 230, 248), true).apply { setPadding(dp(9), 0, 0, 0) }
-        statusRow.addView(statusText)
+        statusText = label("Memeriksa koneksi Shizuku…", 11f, Color.rgb(225, 230, 248), true).apply {
+            setPadding(dp(9), 0, 0, 0)
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        statusRow.addView(statusText, LinearLayout.LayoutParams(0, -2, 1f))
         statusCard.addView(statusRow)
-        val presenceInfo = label("Statistik pengguna: menunggu koneksi Firebase…", 10f, Color.rgb(153, 165, 196), false).apply {
-            setPadding(dp(16), dp(9), 0, 0)
+        val presenceInfo = label("Status online: menunggu koneksi Firebase…", 9f, Color.rgb(153, 165, 196), false).apply {
+            setPadding(dp(17), dp(8), 0, 0)
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
         }
         presenceStatusText = presenceInfo
         statusCard.addView(presenceInfo)
@@ -1009,31 +1107,31 @@ class MainActivity : Activity() {
 
         val stats = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val historyCard = card().apply {
-            addView(label("TOTAL EKSTRAK", 9f, Color.rgb(157, 169, 199), true))
+            addView(label("PEMASANGAN SELESAI", 9f, Color.rgb(157, 169, 199), true))
             historyStatText = label("0", 25f, Color.WHITE, true).apply { setPadding(0, dp(4), 0, 0) }
             addView(historyStatText)
-            addView(label("Riwayat tersimpan", 10f, Color.rgb(157, 169, 199), false))
+            addView(label("Total proses berhasil", 10f, Color.rgb(157, 169, 199), false))
         }
         val errorCard = card().apply {
-            addView(label("ERROR TERCATAT", 9f, Color.rgb(157, 169, 199), true))
+            addView(label("MASALAH TERCATAT", 9f, Color.rgb(157, 169, 199), true))
             errorStatText = label("0", 25f, Color.rgb(255, 177, 164), true).apply { setPadding(0, dp(4), 0, 0) }
             addView(errorStatText)
-            addView(label("Laporan masalah", 10f, Color.rgb(157, 169, 199), false))
+            addView(label("Riwayat error", 10f, Color.rgb(157, 169, 199), false))
         }
         stats.addView(historyCard, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
         stats.addView(errorCard, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
         content.addView(stats, params(top = 12))
 
         val quickCard = card()
-        quickCard.addView(sectionTitle("QUICK ACCESS"))
-        quickCard.addView(makeSecondaryButton("▣   BUKA KATALOG SKIN") { selectPage(1) }, params(top = 10))
-        quickCard.addView(makeSecondaryButton("↓   SCAN ZIP DOWNLOAD") { selectPage(2) }, params(top = 8))
-        quickCard.addView(makeSecondaryButton("◷   LIHAT RIWAYAT EKSTRAK") { selectPage(4) }, params(top = 8))
-        quickCard.addView(makeSecondaryButton("✦   COMMUNITY & APK TOOLS") { selectPage(5) }, params(top = 8))
-        quickCard.addView(makeSecondaryButton("⚙   PENGATURAN APLIKASI") { selectPage(6) }, params(top = 8))
+        quickCard.addView(sectionTitle("AKSES CEPAT"))
+        quickCard.addView(makeSecondaryButton("▣   KATALOG SKIN") { selectPage(1) }, params(top = 10))
+        quickCard.addView(makeSecondaryButton("↓   PASANG DARI DOWNLOAD") { selectPage(2) }, params(top = 8))
+        quickCard.addView(makeSecondaryButton("◷   RIWAYAT PEMASANGAN") { selectPage(4) }, params(top = 8))
+        quickCard.addView(makeSecondaryButton("✦   KOMUNITAS & TOOLS") { selectPage(5) }, params(top = 8))
+        quickCard.addView(makeSecondaryButton("⚙   PENGATURAN") { selectPage(6) }, params(top = 8))
         content.addView(quickCard, params(top = 12))
 
-        content.addView(label("RYUZA OFFICIAL SCRIPT  •  NEBULA X", 9f, Color.rgb(101, 115, 151), true).apply {
+        content.addView(label("RYUZA OFFICIAL  •  SCRIPT MANAGER", 9f, Color.rgb(101, 115, 151), true).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(22), 0, dp(5))
         })
         val homeScroll = pageScroll(content)
@@ -1107,40 +1205,40 @@ class MainActivity : Activity() {
 
     private fun createScannerPage(): View {
         val content = pageContent()
-        addPageHeader(content, "NEBULA SCANNER", "Asset Scanner", "Pilih ZIP, tinjau folder yang ditemukan, lalu ekstrak dengan aman.")
+        addPageHeader(content, "PEMASANGAN ASSET", "Pemindai ZIP", "Pilih arsip, periksa isinya, lalu pasang asset.")
 
         val chooseCard = card()
-        chooseCard.addView(sectionTitle("01  •  PILIH FILE ZIP"))
+        chooseCard.addView(sectionTitle("PILIH FILE"))
         zipNameText = label(zipName, 13f, Color.WHITE, true).apply { setPadding(0, dp(12), 0, dp(12)) }
         chooseCard.addView(zipNameText)
-        scanButton = primaryButton("PILIH ZIP & MULAI SCAN") { chooseZip() }
+        scanButton = primaryButton("PILIH ZIP  →") { chooseZip() }
         chooseCard.addView(scanButton, params())
-        chooseCard.addView(makeSecondaryButton("CEK / HUBUNGKAN SHIZUKU") { checkShizuku() }, params(top = 8))
-        chooseCard.addView(makeSecondaryButton("BUKA DAFTAR ZIP DOWNLOAD") {
+        chooseCard.addView(makeSecondaryButton("PERIKSA KONEKSI SHIZUKU") { checkShizuku() }, params(top = 8))
+        chooseCard.addView(makeSecondaryButton("PILIH DARI FOLDER DOWNLOAD") {
             selectPage(2)
         }, params(top = 8))
         content.addView(chooseCard, params(top = 17))
 
-        validatorText = label("ZIP Validator akan memeriksa struktur arsip setelah file dipilih.", 12f, Color.rgb(167, 178, 204), false)
+        validatorText = label("Belum ada file yang diperiksa.", 11f, Color.rgb(167, 178, 204), false)
         val validatorCard = card()
-        validatorCard.addView(sectionTitle("02  •  ZIP VALIDATOR"))
+        validatorCard.addView(sectionTitle("PEMERIKSAAN ZIP"))
         validatorCard.addView(validatorText.apply { setPadding(0, dp(9), 0, 0) })
         content.addView(validatorCard, params(top = 12))
 
         folderCard = card()
-        folderCard.addView(sectionTitle("03  •  FOLDER PREVIEW"))
-        folderSummary = label("Belum ada hasil scan. Pilih ZIP untuk mendeteksi folder asset.", 12f, Color.rgb(167, 178, 204), false)
+        folderCard.addView(sectionTitle("ISI ARSIP"))
+        folderSummary = label("Pilih ZIP untuk melihat asset yang tersedia.", 11f, Color.rgb(167, 178, 204), false)
         folderCard.addView(folderSummary.apply { setPadding(0, dp(9), 0, dp(6)) })
         folderContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         folderCard.addView(folderContainer)
-        extractButton = primaryButton("PREVIEW & EKSTRAK  →") { previewAndConfirmExtraction() }
+        extractButton = primaryButton("LANJUTKAN PEMASANGAN  →") { previewAndConfirmExtraction() }
         extractButton.isEnabled = false
         folderCard.addView(extractButton, params(top = 12))
         content.addView(folderCard, params(top = 12))
 
         progressCard = card()
-        progressCard.addView(sectionTitle("04  •  LIVE EXTRACTION"))
-        progressText = label("Menunggu proses ekstraksi…", 12f, Color.rgb(193, 202, 225), false)
+        progressCard.addView(sectionTitle("PROGRES PEMASANGAN"))
+        progressText = label("Belum ada proses berjalan.", 11f, Color.rgb(193, 202, 225), false)
         progressCard.addView(progressText.apply { setPadding(0, dp(10), 0, dp(10)) })
         progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100; progress = 0
@@ -1150,24 +1248,24 @@ class MainActivity : Activity() {
         progressCard.addView(progressBar, params())
         content.addView(progressCard, params(top = 12))
 
-        storageStatusText = label("Storage Checker akan menghitung ruang tersedia saat preview ekstraksi.", 11f, Color.rgb(169, 179, 204), false)
+        storageStatusText = label("Ruang penyimpanan akan diperiksa sebelum pemasangan.", 11f, Color.rgb(169, 179, 204), false)
         val storageCard = card()
-        storageCard.addView(sectionTitle("05  •  STORAGE CHECKER"))
+        storageCard.addView(sectionTitle("PENYIMPANAN"))
         storageCard.addView(storageStatusText.apply { setPadding(0, dp(8), 0, 0) })
         content.addView(storageCard, params(top = 12))
 
-        content.addView(label("TARGET OTOMATIS", 9f, Color.rgb(169, 145, 255), true).apply { setPadding(0, dp(17), 0, dp(5)) })
+        content.addView(label("FOLDER TUJUAN", 9f, Color.rgb(169, 145, 255), true).apply { setPadding(0, dp(17), 0, dp(5)) })
         content.addView(label(destination, 10f, Color.rgb(181, 192, 217), false))
         return pageScroll(content)
     }
 
     private fun createCatalogPage(): View {
         val content = pageContent()
-        addPageHeader(content, "RYUZA OFFICIAL LIBRARY", "Katalog Skin", "Temukan skin dan pilih link replace yang sesuai langsung dari katalog Ryuza Official.")
+        addPageHeader(content, "KATALOG RYUZA", "Katalog Skin", "Cari skin dan pilih opsi replace yang tersedia.")
 
         val searchCard = card()
         val searchInput = EditText(this).apply {
-            hint = "Cari nama hero atau skin…"
+            hint = "Cari hero atau skin…"
             setSingleLine(true)
             textSize = 13f
             setTextColor(Color.WHITE)
@@ -1197,7 +1295,7 @@ class MainActivity : Activity() {
                 renderCatalogList()
             }
         }
-        val viewModes = listOf("Semua skin", "★ Favorit", "◷ Riwayat dilihat")
+        val viewModes = listOf("Semua skin", "★ Favorit", "◷ Terakhir dilihat")
         val viewSpinner = Spinner(this)
         viewSpinner.adapter = spinnerAdapter(viewModes)
         viewSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
@@ -1219,36 +1317,36 @@ class MainActivity : Activity() {
         val listView = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         catalogListContainer = listView
         content.addView(listView, params(top = 12))
-        val loadMore = primaryButton("MUAT LEBIH BANYAK") { catalogVisibleLimit += 24; renderCatalogList() }
+        val loadMore = primaryButton("TAMPILKAN LEBIH BANYAK") { catalogVisibleLimit += 24; renderCatalogList() }
         catalogLoadMoreButton = loadMore
         content.addView(loadMore, params(top = 10))
-        content.addView(label("Link replace berasal dari katalog Ryuza Official. Pastikan membaca halaman tujuan sebelum mengunduh.", 9f, Color.rgb(112, 128, 160), false).apply { setPadding(0, dp(17), 0, 0) }, params(top = 8))
+        content.addView(label("Pilih skin untuk melihat pilihan replace.", 9f, Color.rgb(128, 145, 176), false).apply { setPadding(0, dp(13), 0, 0) }, params(top = 7))
         return pageScroll(content)
     }
 
     private fun createDownloadPage(): View {
         val content = pageContent()
-        addPageHeader(content, "DOWNLOAD ZIP SCANNER", "ZIP Download", "Semua file ZIP dari folder Download dan subfolder muncul di sini. Tekan Pasang Script untuk memasang asset langsung ke Mobile Legends.")
+        addPageHeader(content, "PEMINDAIAN OTOMATIS", "Folder Download", "ZIP di folder Download akan terdeteksi otomatis.")
 
         val scanCard = card()
-        scanCard.addView(sectionTitle("AUTO ZIP DETECTOR"))
-        downloadScanStatusText = label("Menunggu pemindaian folder Download…", 11f, Color.rgb(164, 180, 211), false).apply {
+        scanCard.addView(sectionTitle("HASIL PEMINDAIAN"))
+        downloadScanStatusText = label("Memeriksa folder Download…", 11f, Color.rgb(164, 180, 211), false).apply {
             setPadding(0, dp(9), 0, dp(10))
         }
         scanCard.addView(downloadScanStatusText)
-        downloadAccessButton = primaryButton("SCAN ULANG FOLDER DOWNLOAD") { scanDownloadZipFiles() }
+        downloadAccessButton = primaryButton("PINDAI ULANG" ) { scanDownloadZipFiles() }
         scanCard.addView(downloadAccessButton, params())
         downloadZipListContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scanCard.addView(downloadZipListContainer, params(top = 10))
         content.addView(scanCard, params(top = 15))
 
         val infoCard = card()
-        infoCard.addView(sectionTitle("CARA PASANG SCRIPT"))
+        infoCard.addView(sectionTitle("CARA PEMASANGAN"))
         infoCard.addView(label(
-            "1. Letakkan file ZIP di folder Download.\n2. Tekan Scan Ulang jika ZIP belum muncul.\n3. Tekan PASANG SCRIPT pada ZIP yang dipilih.\n4. Aplikasi akan memvalidasi ZIP dan memulai pemasangan otomatis. Jika ada file lama yang bentrok, pilih lewati atau timpa terlebih dahulu.",
+            "Simpan ZIP di folder Download, pilih file, lalu tekan Pasang Script. Ikuti konfirmasi jika ada file yang perlu ditimpa.",
             11f, Color.rgb(174, 187, 214), false
         ).apply { setPadding(0, dp(9), 0, 0); setLineSpacing(dp(3).toFloat(), 1f) })
-        infoCard.addView(label("Folder tujuan: $destination", 9f, Color.rgb(169, 145, 255), true).apply {
+        infoCard.addView(label("Tujuan: Mobile Legends / assets", 9f, Color.rgb(169, 180, 215), true).apply {
             setPadding(0, dp(11), 0, 0)
         })
         content.addView(infoCard, params(top = 12))
@@ -1257,31 +1355,31 @@ class MainActivity : Activity() {
 
     private fun createCommunityToolsPage(): View {
         val content = pageContent()
-        addPageHeader(content, "RYUZA OFFICIAL", "Community & Tools", "Akses komunitas, dukungan, pemesanan VIP, dan aplikasi pendukung.")
+        addPageHeader(content, "RYUZA OFFICIAL", "Komunitas", "Kanal resmi, bantuan, dan aplikasi pendukung.")
 
         val community = card()
-        community.addView(sectionTitle("COMMUNITY & SUPPORT"))
-        community.addView(label("Ikuti update, tutorial, dan pengumuman dari Ryuza Official.", 11f, Color.rgb(167, 179, 207), false).apply { setPadding(0, dp(8), 0, dp(10)) })
-        community.addView(makeSecondaryButton("▶   YOUTUBE RYUZA OFFICIAL") { openExternalUrl("https://youtube.com/@ryuzaofficialreal77?si=q3cWCpm3o_OmvV8M") }, params(top = 5))
-        community.addView(makeSecondaryButton("◉   WHATSAPP CHANNEL") { openExternalUrl("https://whatsapp.com/channel/0029VbAR6qO8kyyWG2te832B") }, params(top = 8))
-        community.addView(makeSecondaryButton("♡   DONASI / SUPPORT WEBSITE") { openExternalUrl("https://saweria.co/Ryuzareal") }, params(top = 8))
-        community.addView(primaryButton("👑   ORDER SCRIPT VIP") { showVipOrderDialog("") }, params(top = 12))
+        community.addView(sectionTitle("KANAL RESMI"))
+        community.addView(label("Update, tutorial, dan bantuan Ryuza Official.", 11f, Color.rgb(167, 179, 207), false).apply { setPadding(0, dp(8), 0, dp(10)) })
+        community.addView(makeSecondaryButton("▶   YouTube") { openExternalUrl("https://youtube.com/@ryuzaofficialreal77?si=q3cWCpm3o_OmvV8M") }, params(top = 5))
+        community.addView(makeSecondaryButton("◉   WhatsApp Channel") { openExternalUrl("https://whatsapp.com/channel/0029VbAR6qO8kyyWG2te832B") }, params(top = 8))
+        community.addView(makeSecondaryButton("♡   Dukung Ryuza") { openExternalUrl("https://saweria.co/Ryuzareal") }, params(top = 8))
+        community.addView(primaryButton("✦   Lihat Paket VIP") { showVipOrderDialog("") }, params(top = 12))
         content.addView(community, params(top = 16))
 
         val vip = card()
-        vip.addView(sectionTitle("VIP MEMBER BENEFITS"))
-        vip.addView(label("✓ Aman dari banned*  •  ✓ No bug pink  •  ✓ Lebih smooth\n✓ File dikirim admin  •  ✓ Full effect  •  ✓ Full UI  •  ✓ No watermark", 11f, Color.rgb(217, 224, 244), false).apply { setPadding(0, dp(9), 0, dp(8)) })
-        vip.addView(label("*Bukan jaminan bebas banned. Penggunaan file modifikasi pihak ketiga tetap memiliki risiko dan harus mengikuti ketentuan game.", 9f, Color.rgb(157, 169, 197), false))
+        vip.addView(sectionTitle("KEUNTUNGAN VIP"))
+        vip.addView(label("Pengiriman file oleh admin • Efek dan voice sesuai paket • Full UI • Tanpa watermark.", 11f, Color.rgb(217, 224, 244), false).apply { setPadding(0, dp(9), 0, dp(8)) })
+        vip.addView(label("Kompatibilitas mengikuti versi game dan perangkat. File pihak ketiga dapat memiliki risiko; gunakan sesuai ketentuan game.", 9f, Color.rgb(157, 169, 197), false))
         content.addView(vip, params(top = 12))
 
         val tools = card()
-        tools.addView(sectionTitle("APK TOOLS"))
-        tools.addView(label("Aplikasi pendukung yang digunakan untuk pengelolaan file dan Shizuku.", 11f, Color.rgb(167, 179, 207), false).apply { setPadding(0, dp(8), 0, dp(10)) })
-        tools.addView(makeSecondaryButton("📁   DOWNLOAD MT MANAGER") { openExternalUrl("https://sfile.co/AAFgBrePYcR") }, params(top = 5))
-        tools.addView(makeSecondaryButton("🛠   DOWNLOAD SHIZUKU") { openExternalUrl("https://sfile.co/gz0amJSWtHz") }, params(top = 8))
-        tools.addView(makeSecondaryButton("🗂   DOWNLOAD ZARCHIVER") { openExternalUrl("https://play.google.com/store/apps/details?id=ru.zdevs.zarchiver&pcampaignid=web_share") }, params(top = 8))
+        tools.addView(sectionTitle("APLIKASI PENDUKUNG"))
+        tools.addView(label("Unduh alat bantu untuk mengelola file dan koneksi Shizuku.", 11f, Color.rgb(167, 179, 207), false).apply { setPadding(0, dp(8), 0, dp(10)) })
+        tools.addView(makeSecondaryButton("📁   MT Manager") { openExternalUrl("https://sfile.co/AAFgBrePYcR") }, params(top = 5))
+        tools.addView(makeSecondaryButton("🛠   Shizuku") { openExternalUrl("https://sfile.co/gz0amJSWtHz") }, params(top = 8))
+        tools.addView(makeSecondaryButton("🗂   ZArchiver") { openExternalUrl("https://play.google.com/store/apps/details?id=ru.zdevs.zarchiver&pcampaignid=web_share") }, params(top = 8))
         content.addView(tools, params(top = 12))
-        content.addView(label("Pastikan memeriksa sumber dan izin aplikasi sebelum memasang aplikasi pendukung.", 9f, Color.rgb(112, 128, 160), false).apply { setPadding(0, dp(14), 0, 0) }, params(top = 5))
+        content.addView(label("Unduh aplikasi hanya dari sumber resmi atau tepercaya.", 9f, Color.rgb(112, 128, 160), false).apply { setPadding(0, dp(14), 0, 0) }, params(top = 5))
         return pageScroll(content)
     }
 
@@ -1327,7 +1425,7 @@ class MainActivity : Activity() {
             downloadAccessButton?.visibility = View.VISIBLE
             downloadAccessButton?.text = "HUBUNGKAN SHIZUKU & SCAN"
             list.removeAllViews()
-            list.addView(label("Pemindaian ZIP membutuhkan layanan Shizuku aktif.", 10f, Color.rgb(145, 160, 190), false).apply { setPadding(0, dp(5), 0, dp(4)) })
+            list.addView(label("Hubungkan Shizuku untuk memindai folder Download.", 10f, Color.rgb(145, 160, 190), false).apply { setPadding(0, dp(5), 0, dp(4)) })
             checkShizuku()
             return
         }
@@ -1377,7 +1475,7 @@ class MainActivity : Activity() {
                 }
                 downloadScanStatusText?.text = "${found.size} file ZIP ditemukan • $downloadDirectoryPath • hingga 5 tingkat subfolder"
                 if (found.isEmpty()) {
-                    list.addView(label("Tidak ada file .zip ditemukan. Letakkan ZIP di Download lalu tekan SCAN ULANG.", 10f, Color.rgb(153, 166, 196), false).apply { setPadding(0, dp(6), 0, dp(4)) })
+                    list.addView(label("Belum ada file ZIP. Simpan file di Download lalu pindai ulang.", 10f, Color.rgb(153, 166, 196), false).apply { setPadding(0, dp(6), 0, dp(4)) })
                     showAnimatedResultPopup(false, "ZIP TIDAK DITEMUKAN", "Pemindaian folder Download selesai, tetapi belum ada file ZIP yang ditemukan.", downloadDirectoryPath)
                     runPendingShizukuActions()
                     return@runOnUiThread
@@ -1401,7 +1499,7 @@ class MainActivity : Activity() {
                     list.addView(row, params(top = 7))
                 }
                 val truncated = found.size >= 500
-                if (truncated) list.addView(label("Daftar dibatasi 500 ZIP. Gunakan subfolder agar lebih mudah dipindai.", 9f, Color.rgb(255, 190, 120), false).apply { setPadding(0, dp(7), 0, 0) })
+                if (truncated) list.addView(label("Maksimal 500 ZIP ditampilkan. Gunakan subfolder untuk memilah file.", 9f, Color.rgb(255, 190, 120), false).apply { setPadding(0, dp(7), 0, 0) })
                 showAnimatedResultPopup(true, "SCAN SELESAI", "Berhasil menemukan ${found.size} file ZIP di folder Download.", if (truncated) "Daftar ditampilkan hingga 500 ZIP.\n$downloadDirectoryPath" else downloadDirectoryPath)
                 runPendingShizukuActions()
             }
@@ -1709,19 +1807,19 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(20), dp(20), dp(18))
             background = rounded(Color.rgb(18, 26, 45), 22)
         }
-        panel.addView(label("RYUZA OFFICIAL  /  DOWNLOAD CENTER", 9f, Color.rgb(166, 147, 255), true))
-        panel.addView(label("Pilih metode download", 20f, Color.WHITE, true).apply { setPadding(0, dp(7), 0, dp(5)) })
+        panel.addView(label("RYUZA OFFICIAL  /  DOWNLOAD", 9f, Color.rgb(166, 177, 215), true))
+        panel.addView(label("Pilih akses file", 20f, Color.WHITE, true).apply { setPadding(0, dp(7), 0, dp(5)) })
         panel.addView(label("${skin.title} • ${option.name}", 12f, Color.rgb(183, 197, 223), true).apply { setPadding(0, 0, 0, dp(12)) })
-        panel.addView(primaryButton("⚡  LEWATI LINK • Rp2.000") {
+        panel.addView(primaryButton("⚡  AKSES CEPAT  •  Rp2.000") {
             chooserDialog?.dismiss()
             showCatalogPaymentDialog(skin, option)
         }, params(top = 4))
-        panel.addView(makeSecondaryButton("🔗  LEWATI LINK GRATIS") {
+        panel.addView(makeSecondaryButton("🔗  AKSES GRATIS") {
             chooserDialog?.dismiss()
             addCatalogDownloadCount(skin.id)
             openExternalUrl(option.url)
         }, params(top = 9))
-        panel.addView(makeSecondaryButton("👑  ORDER SCRIPT VIP") {
+        panel.addView(makeSecondaryButton("✦  PAKET VIP") {
             chooserDialog?.dismiss()
             showVipOrderDialog(skin.title)
         }, params(top = 9))
@@ -1765,12 +1863,12 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL; setPadding(dp(19), dp(19), dp(19), dp(17))
             background = rounded(Color.rgb(18, 26, 45), 22)
         }
-        panel.addView(label("RYUZA OFFICIAL  •  PREMIUM", 9f, Color.rgb(174, 153, 255), true))
-        panel.addView(label("Order Script VIP", 21f, Color.WHITE, true).apply { setPadding(0, dp(6), 0, dp(4)) })
-        panel.addView(label("Keuntungan VIP", 12f, Color.rgb(220, 226, 245), true).apply { setPadding(0, dp(9), 0, dp(5)) })
-        panel.addView(label("✓ Aman dari banned*\n✓ No bug pink\n✓ Lebih smooth\n✓ File dikirim admin\n✓ Full effect\n✓ Full UI\n✓ No watermark", 11f, Color.rgb(191, 204, 228), false))
-        panel.addView(label("*Bukan jaminan bebas banned. Penggunaan file modifikasi pihak ketiga memiliki risiko.", 9f, Color.rgb(157, 169, 197), false).apply { setPadding(0, dp(5), 0, 0) })
-        panel.addView(label("Harga VIP per skin", 12f, Color.rgb(220, 226, 245), true).apply { setPadding(0, dp(12), 0, dp(5)) })
+        panel.addView(label("RYUZA OFFICIAL  •  VIP ACCESS", 9f, Color.rgb(174, 177, 235), true))
+        panel.addView(label("Paket Script VIP", 21f, Color.WHITE, true).apply { setPadding(0, dp(6), 0, dp(4)) })
+        panel.addView(label("Benefit member", 12f, Color.rgb(220, 226, 245), true).apply { setPadding(0, dp(9), 0, dp(5)) })
+        panel.addView(label("✓ File dikirim oleh admin\n✓ Efek dan voice sesuai paket\n✓ Full UI\n✓ Tanpa watermark", 11f, Color.rgb(191, 204, 228), false))
+        panel.addView(label("Kompatibilitas bergantung pada versi game dan perangkat. File pihak ketiga dapat memiliki risiko; gunakan sesuai ketentuan game.", 9f, Color.rgb(157, 169, 197), false).apply { setPadding(0, dp(6), 0, 0) })
+        panel.addView(label("Daftar harga", 12f, Color.rgb(220, 226, 245), true).apply { setPadding(0, dp(12), 0, dp(5)) })
         val prices = listOf("Starlight Tahunan" to "Rp5.000", "Starlight Bulanan" to "Rp5.000", "Luckybox" to "Rp10.000", "Epic" to "Rp10.000", "Collector" to "Rp10.000", "Legend" to "Rp10.000", "Neobeast" to "Rp10.000", "Kishin Densetsu" to "Rp10.000", "All Star" to "Rp10.000", "Dawning Stars" to "Rp10.000", "Abyss" to "Rp10.000", "Aspirant" to "Rp10.000", "Star Wars • Diskon" to "Rp10.000", "Colleb Skin" to "Rp15.000")
         prices.forEach { (name, price) ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(3), 0, dp(3)) }
@@ -1778,15 +1876,15 @@ class MainActivity : Activity() {
             row.addView(label(price, 10f, Color.rgb(145, 190, 255), true))
             panel.addView(row)
         }
-        panel.addView(label("Top 5 file buy: YSS Collector • Ling Collector • Lancelot Dawning • Granger Collector • Julian JJK/HXH", 10f, Color.rgb(175, 190, 216), false).apply { setPadding(0, dp(11), 0, dp(10)) })
+        panel.addView(label("Favorit pembeli: YSS Collector • Ling Collector • Lancelot Dawning • Granger Collector • Julian JJK/HXH", 10f, Color.rgb(175, 190, 216), false).apply { setPadding(0, dp(11), 0, dp(10)) })
         val skinInput = EditText(this).apply {
-            hint = "Nama skin / hero (opsional)"; setSingleLine(true); textSize = 12f
+            hint = "Nama skin atau hero (opsional)"; setSingleLine(true); textSize = 12f
             setTextColor(Color.WHITE); setHintTextColor(Color.rgb(139, 153, 181))
             background = rounded(Color.rgb(11, 19, 34), 12).apply { setStroke(dp(1), Color.rgb(55, 72, 103)) }
             setPadding(dp(12), dp(10), dp(12), dp(10)); setText(prefillSkin)
         }
         panel.addView(skinInput, params(top = 5))
-        panel.addView(primaryButton("PESAN VIA WHATSAPP") {
+        panel.addView(primaryButton("LANJUTKAN KE WHATSAPP  →") {
             val name = skinInput.text?.toString().orEmpty().trim().ifBlank { "Belum ditentukan" }
             val message = "Halo Admin Ryuza! Saya ingin memesan Script VIP.\n\nNama skin/hero: $name\n\nMohon informasikan harga dan langkah pemesanannya. Terima kasih."
             openExternalUrl("https://wa.me/6283194327298?text=${Uri.encode(message)}")
@@ -1810,11 +1908,11 @@ class MainActivity : Activity() {
 
     private fun createHistoryPage(): View {
         val content = pageContent()
-        addPageHeader(content, "YOUR ACTIVITY", "Extraction History", "Riwayat proses ekstraksi dan laporan error tersimpan di perangkat.")
+        addPageHeader(content, "AKTIVITAS", "Riwayat", "Catatan pemasangan dan masalah di perangkat ini.")
         val historyCard = card()
         val historyHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        historyHeader.addView(sectionTitle("RIWAYAT EKSTRAK"), LinearLayout.LayoutParams(0, -2, 1f))
-        historyHeader.addView(smallAction("HAPUS") { prefs.edit().remove("history").apply(); renderHistory() })
+        historyHeader.addView(sectionTitle("RIWAYAT PEMASANGAN"), LinearLayout.LayoutParams(0, -2, 1f))
+        historyHeader.addView(smallAction("BERSIHKAN") { prefs.edit().remove("history").apply(); renderHistory() })
         historyCard.addView(historyHeader)
         historyContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         historyCard.addView(historyContainer)
@@ -1822,8 +1920,8 @@ class MainActivity : Activity() {
 
         val errorCard = card()
         val errorHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        errorHeader.addView(sectionTitle("ERROR REPORT"), LinearLayout.LayoutParams(0, -2, 1f))
-        errorHeader.addView(smallAction("HAPUS") { prefs.edit().remove("errors").apply(); renderErrors() })
+        errorHeader.addView(sectionTitle("LAPORAN MASALAH"), LinearLayout.LayoutParams(0, -2, 1f))
+        errorHeader.addView(smallAction("BERSIHKAN") { prefs.edit().remove("errors").apply(); renderErrors() })
         errorCard.addView(errorHeader)
         errorContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         errorCard.addView(errorContainer)
@@ -1833,15 +1931,15 @@ class MainActivity : Activity() {
 
     private fun createSettingsPage(): View {
         val content = pageContent()
-        addPageHeader(content, "PERSONALIZE", "Settings", "Atur pengalaman penggunaan Ryuza Official Script.")
+        addPageHeader(content, "PREFERENSI", "Pengaturan", "Atur cara aplikasi bekerja.")
 
         val appearanceCard = card()
-        appearanceCard.addView(sectionTitle("NEBULA EXPERIENCE"))
-        appearanceCard.addView(label("Tema Nebula Purple • Smooth transitions • Bottom navigation", 12f, Color.rgb(212, 218, 239), false).apply { setPadding(0, dp(10), 0, dp(12)) })
+        appearanceCard.addView(sectionTitle("TAMPILAN"))
+        appearanceCard.addView(label("Tema gelap dengan navigasi dan animasi yang ringan.", 11f, Color.rgb(212, 218, 239), false).apply { setPadding(0, dp(10), 0, dp(12)) })
         val hapticRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val hapticLabel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        hapticLabel.addView(label("Haptic Feedback", 13f, Color.WHITE, true))
-        hapticLabel.addView(label("Getaran ringan saat tombol ditekan", 10f, Color.rgb(151, 165, 197), false))
+        hapticLabel.addView(label("Getaran tombol", 13f, Color.WHITE, true))
+        hapticLabel.addView(label("Respons ringan saat tombol disentuh", 10f, Color.rgb(151, 165, 197), false))
         hapticRow.addView(hapticLabel, LinearLayout.LayoutParams(0, -2, 1f))
         val hapticSwitch = Switch(this).apply {
             isChecked = prefs.getBoolean("haptic_enabled", true)
@@ -1857,21 +1955,21 @@ class MainActivity : Activity() {
         content.addView(appearanceCard, params(top = 17))
 
         val accessCard = card()
-        accessCard.addView(sectionTitle("SHIZUKU CONNECTION"))
-        accessCard.addView(label("Shizuku diperlukan untuk mengakses folder Android/data dan menulis asset ke lokasi tujuan.", 11f, Color.rgb(175, 187, 213), false).apply { setPadding(0, dp(9), 0, dp(10)) })
-        accessCard.addView(makeSecondaryButton("CEK / HUBUNGKAN SHIZUKU") { checkShizuku() })
+        accessCard.addView(sectionTitle("KONEKSI SHIZUKU"))
+        accessCard.addView(label("Hubungkan Shizuku untuk memasang asset ke folder game.", 11f, Color.rgb(175, 187, 213), false).apply { setPadding(0, dp(9), 0, dp(10)) })
+        accessCard.addView(makeSecondaryButton("PERIKSA KONEKSI") { checkShizuku() })
         content.addView(accessCard, params(top = 12))
 
         val storageCard = card()
-        storageCard.addView(sectionTitle("STORAGE DESTINATION"))
+        storageCard.addView(sectionTitle("LOKASI ASSET"))
         storageCard.addView(label(destination, 10f, Color.WHITE, false).apply { setPadding(0, dp(9), 0, dp(7)) })
-        storageCard.addView(label("Kapasitas ruang tujuan akan diperiksa sebelum proses ekstraksi.", 10f, Color.rgb(151, 165, 197), false))
+        storageCard.addView(label("Ruang tersedia diperiksa sebelum pemasangan.", 10f, Color.rgb(151, 165, 197), false))
         content.addView(storageCard, params(top = 12))
 
         val supportCard = card()
-        supportCard.addView(sectionTitle("SUPPORT & ABOUT"))
-        supportCard.addView(label("Terima kasih telah menggunakan Ryuza Official Script.", 11f, Color.rgb(175, 187, 213), false).apply { setPadding(0, dp(9), 0, dp(10)) })
-        supportCard.addView(makeSecondaryButton("♡   SUPPORT RYUZA OFFICIAL") { showSupportDialog() })
+        supportCard.addView(sectionTitle("TENTANG & DUKUNGAN"))
+        supportCard.addView(label("Terima kasih sudah menggunakan Ryuza Official.", 11f, Color.rgb(175, 187, 213), false).apply { setPadding(0, dp(9), 0, dp(10)) })
+        supportCard.addView(makeSecondaryButton("♡   Dukung Ryuza Official") { showSupportDialog() })
         supportCard.addView(label("RYUZA OFFICIAL SCRIPT  •  NEBULA EDITION", 9f, Color.rgb(114, 128, 164), true).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(15), 0, 0)
         })
@@ -1897,8 +1995,8 @@ class MainActivity : Activity() {
             setPadding(dp(6), dp(6), dp(6), dp(7))
         }
         val items = listOf(
-            "⌂" to "HOME", "▣" to "KATALOG", "↓" to "DOWNLOAD", "⌕" to "SCAN",
-            "↶" to "HISTORY", "✦" to "MORE", "⚙" to "SETTING"
+            "⌂" to "BERANDA", "▣" to "KATALOG", "↓" to "ZIP", "⌕" to "SCAN",
+            "↶" to "RIWAYAT", "✦" to "INFO", "⚙" to "LAINNYA"
         )
         items.forEachIndexed { index, pair ->
             val item = LinearLayout(this).apply {
@@ -1911,7 +2009,7 @@ class MainActivity : Activity() {
             }
             item.addView(label(pair.first, 19f, Color.rgb(145, 157, 187), true).apply { gravity = Gravity.CENTER })
             item.addView(label(pair.second, 7f, Color.rgb(145, 157, 187), true).apply { gravity = Gravity.CENTER; setPadding(0, dp(2), 0, 0) })
-            bar.addView(item, LinearLayout.LayoutParams(dp(57), -2))
+            bar.addView(item, LinearLayout.LayoutParams(dp(62), -2))
             navItems.add(item)
         }
         scroll.addView(bar, FrameLayout.LayoutParams(-2, -2))
@@ -1926,7 +2024,7 @@ class MainActivity : Activity() {
                 view.visibility = View.VISIBLE
                 view.alpha = 0f
                 view.translationY = dp(8).toFloat()
-                view.animate().alpha(1f).translationY(0f).setDuration(210)
+                view.animate().alpha(1f).translationY(0f).setDuration(280L)
                     .setInterpolator(DecelerateInterpolator()).start()
             } else {
                 view.animate().cancel()
@@ -1943,11 +2041,17 @@ class MainActivity : Activity() {
     private fun updateNavigationSelection() {
         navItems.forEachIndexed { index, item ->
             val selected = index == selectedPage
-            item.background = if (selected) rounded(Color.rgb(43, 34, 82), 14) else null
+            item.background = if (selected) GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(57, 49, 104), Color.rgb(38, 48, 82))).apply {
+                cornerRadius = dp(13).toFloat()
+                setStroke(dp(1), Color.rgb(89, 82, 151))
+            } else null
+            item.animate().scaleX(if (selected) 1.025f else 1f).scaleY(if (selected) 1.025f else 1f)
+                .setDuration(180L).setInterpolator(DecelerateInterpolator()).start()
             val icon = item.getChildAt(0) as TextView
             val caption = item.getChildAt(1) as TextView
-            icon.setTextColor(if (selected) Color.rgb(194, 170, 255) else Color.rgb(125, 139, 172))
-            caption.setTextColor(if (selected) Color.rgb(208, 192, 255) else Color.rgb(125, 139, 172))
+            icon.setTextColor(if (selected) Color.rgb(214, 205, 255) else Color.rgb(125, 139, 172))
+            caption.setTextColor(if (selected) Color.rgb(226, 219, 255) else Color.rgb(125, 139, 172))
         }
         navigationScroll?.post {
             navItems.getOrNull(selectedPage)?.let { item ->
@@ -2166,8 +2270,8 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         val titleBlock = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        titleBlock.addView(label("NEBULA • SMART PREVIEW", 9f, Color.rgb(184, 159, 255), true).apply { letterSpacing = 0.13f })
-        titleBlock.addView(label("Review extraction", 21f, Color.WHITE, true).apply { setPadding(0, dp(3), 0, 0) })
+        titleBlock.addView(label("TINJAUAN PEMASANGAN", 9f, Color.rgb(184, 159, 255), true).apply { letterSpacing = 0.13f })
+        titleBlock.addView(label("Konfirmasi pemasangan", 21f, Color.WHITE, true).apply { setPadding(0, dp(3), 0, 0) })
         header.addView(titleBlock, LinearLayout.LayoutParams(0, -2, 1f))
         val close = TextView(this).apply {
             text = "×"; textSize = 26f; gravity = Gravity.CENTER
@@ -2225,7 +2329,7 @@ class MainActivity : Activity() {
         }
         storageHead.addView(storageIcon, LinearLayout.LayoutParams(dp(38), dp(38)))
         val storageTitles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, 0, 0) }
-        storageTitles.addView(label("STORAGE CHECK", 9f, Color.rgb(123, 225, 190), true))
+        storageTitles.addView(label("PEMERIKSAAN PENYIMPANAN", 9f, Color.rgb(123, 225, 190), true))
         storageTitles.addView(label("Pemeriksaan ruang tujuan", 12f, Color.WHITE, true).apply { setPadding(0, dp(2), 0, 0) })
         storageHead.addView(storageTitles)
         storageCard.addView(storageHead)
@@ -2249,7 +2353,7 @@ class MainActivity : Activity() {
             if (storageOkay) Color.rgb(145, 255, 211) else Color.rgb(255, 193, 161)))
         body.addView(storageCard)
 
-        body.addView(label("FILE YANG AKAN DIEKSTRAK", 9f, Color.rgb(184, 159, 255), true).apply {
+        body.addView(label("FILE YANG AKAN DIPASANG", 9f, Color.rgb(184, 159, 255), true).apply {
             letterSpacing = 0.1f; setPadding(0, dp(15), 0, dp(7))
         })
         val pathCard = LinearLayout(this).apply {
@@ -2271,7 +2375,7 @@ class MainActivity : Activity() {
         body.addView(pathCard)
 
         if (conflicts > 0 && conflictPaths.length() > 0) {
-            body.addView(label("FILE LAMA YANG BENTROK", 9f, Color.rgb(255, 190, 132), true).apply { setPadding(0, dp(14), 0, dp(7)) })
+            body.addView(label("KONFLIK FILE", 9f, Color.rgb(255, 190, 132), true).apply { setPadding(0, dp(14), 0, dp(7)) })
             val conflictCard = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(6), dp(12), dp(6))
                 background = rounded(Color.rgb(57, 39, 43), 14)
@@ -2282,7 +2386,7 @@ class MainActivity : Activity() {
             if (conflicts > 5) conflictCard.addView(label("+ ${conflicts - 5} konflik lainnya", 10f, Color.rgb(220, 173, 149), true).apply { setPadding(0, dp(5), 0, dp(5)) })
             body.addView(conflictCard)
         }
-        body.addView(label("TARGET EKSTRAKSI", 9f, Color.rgb(184, 159, 255), true).apply { setPadding(0, dp(14), 0, dp(6)) })
+        body.addView(label("LOKASI PEMASANGAN", 9f, Color.rgb(184, 159, 255), true).apply { setPadding(0, dp(14), 0, dp(6)) })
         body.addView(label(destination, 10f, Color.rgb(167, 181, 210), false))
         scroll.addView(body)
         panel.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -2444,7 +2548,7 @@ class MainActivity : Activity() {
         panel.addView(illustration, LinearLayout.LayoutParams(-1, dp(166)).apply {
             bottomMargin = dp(7)
         })
-        panel.addView(label("RYUZA EXTRACT ENGINE", 9f, Color.rgb(183, 163, 255), true).apply {
+        panel.addView(label("RYUZA INSTALLER", 9f, Color.rgb(183, 163, 255), true).apply {
             gravity = Gravity.CENTER; letterSpacing = 0.13f; setPadding(0, dp(17), 0, dp(5))
         })
         panel.addView(label("Sedang mengekstrak", 20f, Color.WHITE, true).apply { gravity = Gravity.CENTER })
@@ -2799,7 +2903,7 @@ class MainActivity : Activity() {
         if (!::historyContainer.isInitialized) return
         historyContainer.removeAllViews()
         val array = JSONArray(prefs.getString("history", "[]"))
-        if (array.length() == 0) historyContainer.addView(label("Belum ada riwayat ekstraksi.", 12f, Color.rgb(150, 161, 190), false).apply { setPadding(0, dp(10), 0, 0) })
+        if (array.length() == 0) historyContainer.addView(label("Belum ada riwayat pemasangan.", 12f, Color.rgb(150, 161, 190), false).apply { setPadding(0, dp(10), 0, 0) })
         for (i in 0 until array.length()) {
             val item = array.getJSONObject(i)
             val time = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(item.optLong("time")))
@@ -2905,7 +3009,7 @@ class MainActivity : Activity() {
             bottomMargin = dp(7)
         })
 
-        panel.addView(label("RYUZA OFFICIAL  •  ${if (success) "SUCCESS REPORT" else "SYSTEM NOTICE"}", 9f, accent, true).apply {
+        panel.addView(label("RYUZA OFFICIAL  •  ${if (success) "STATUS BERHASIL" else "PEMBERITAHUAN SISTEM"}", 9f, accent, true).apply {
             gravity = Gravity.CENTER
             letterSpacing = 0.15f
             setPadding(0, dp(9), 0, dp(5))
@@ -3043,7 +3147,7 @@ class MainActivity : Activity() {
         panel.addView(label("RYUZA OFFICIAL SCRIPT", 17f, Color.WHITE, true).apply {
             gravity = Gravity.CENTER
         })
-        panel.addView(label("SUPPORT & THANK YOU", 10f, Color.rgb(176, 160, 255), true).apply {
+        panel.addView(label("DUKUNGAN RYUZA", 10f, Color.rgb(176, 160, 255), true).apply {
             gravity = Gravity.CENTER
             letterSpacing = 0.12f
             setPadding(0, dp(5), 0, dp(11))
@@ -3163,23 +3267,34 @@ class MainActivity : Activity() {
     }
 
     private fun card() = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(15), dp(16), dp(15))
-        background = GradientDrawable().apply { setColor(Color.rgb(25, 32, 57)); cornerRadius = dp(19).toFloat(); setStroke(dp(1), Color.rgb(49, 59, 91)) }
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(17), dp(16), dp(17), dp(16))
+        background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            intArrayOf(Color.rgb(22, 31, 51), Color.rgb(17, 25, 43))).apply {
+            cornerRadius = dp(21).toFloat()
+            setStroke(dp(1), Color.rgb(43, 57, 83))
+        }
+        elevation = dp(2).toFloat()
     }
     private fun label(textValue: String, size: Float, color: Int, bold: Boolean) = TextView(this).apply {
         text = textValue; textSize = size; setTextColor(color); if (bold) typeface = Typeface.DEFAULT_BOLD
     }
-    private fun sectionTitle(value: String) = label(value, 10f, Color.rgb(165, 151, 255), true).apply { letterSpacing = 0.08f }
+    private fun sectionTitle(value: String) = label(value, 9f, Color.rgb(170, 181, 224), true).apply { letterSpacing = 0.12f }
     private fun pill(value: String, bg: Int, fg: Int) = TextView(this).apply {
         text = value; textSize = 9f; typeface = Typeface.DEFAULT_BOLD; setTextColor(fg); gravity = Gravity.CENTER
         setPadding(dp(11), dp(7), dp(11), dp(7)); background = rounded(bg, 20)
     }
     private fun rounded(color: Int, radius: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(radius).toFloat() }
     private fun primaryButton(value: String, action: () -> Unit) = Button(this).apply {
-        text = value; textSize = 12f; isAllCaps = false; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE)
-        background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.rgb(108, 91, 255), Color.rgb(158, 77, 229))).apply { cornerRadius = dp(15).toFloat() }
-        elevation = dp(2).toFloat()
-        setPadding(dp(10), dp(8), dp(10), dp(8))
+        text = value; textSize = 12f; isAllCaps = false; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); setTextColor(Color.WHITE)
+        minHeight = dp(48)
+        background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(Color.rgb(103, 91, 245), Color.rgb(129, 92, 238), Color.rgb(85, 137, 231))).apply {
+            cornerRadius = dp(16).toFloat()
+            setStroke(dp(1), Color.argb(80, 202, 197, 255))
+        }
+        elevation = dp(3).toFloat()
+        setPadding(dp(13), dp(10), dp(13), dp(10))
         setOnTouchListener { view, event ->
             when (event.action) {
                 android.view.MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.985f).scaleY(0.985f).setDuration(80).start()
@@ -3190,8 +3305,23 @@ class MainActivity : Activity() {
         setOnClickListener { tapFeedback(this); action() }
     }
     private fun makeSecondaryButton(value: String, action: () -> Unit) = Button(this).apply {
-        text = value; textSize = 11f; isAllCaps = false; setTextColor(Color.rgb(220, 224, 246))
-        background = rounded(Color.rgb(37, 45, 73), 14)
+        text = value; textSize = 11f; isAllCaps = false
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        setTextColor(Color.rgb(221, 229, 246))
+        minHeight = dp(46)
+        background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(Color.rgb(34, 45, 68), Color.rgb(29, 39, 61))).apply {
+            cornerRadius = dp(14).toFloat()
+            setStroke(dp(1), Color.rgb(48, 65, 94))
+        }
+        setOnTouchListener { view, event ->
+            when (event.action) {
+                android.view.MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.99f).scaleY(0.99f).setDuration(80L).start()
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f)
+                    .setDuration(150L).setInterpolator(DecelerateInterpolator()).start()
+            }
+            false
+        }
         setOnClickListener { tapFeedback(this); action() }
     }
     private fun smallAction(value: String, action: () -> Unit) = TextView(this).apply {
