@@ -37,6 +37,7 @@
 </div>
 <div class="hint" style="margin-top:16px;font-weight:800">PENGGUNA YANG SEDANG ONLINE</div>
 <div class="live-list" id="onlineUserList"><div class="empty">Memuat status pengguna…</div></div>
+<div class="hint" id="presenceDiagnostics" style="margin-top:10px">Diagnostik: menunggu data Firebase…</div>
 <div class="hint" style="margin-top:10px">Status online dikirim oleh APK v2.1.9 ke atas setiap 45 detik saat aplikasi terbuka. Satu serial key di beberapa perangkat dihitung sebagai satu akun; jumlah sesinya ditampilkan pada daftar. Status offline setelah heartbeat lebih dari 90 detik.</div>
 </section>
 <section class="panel"><div class="row"><div class="grow"><h3>Daftar Lisensi</h3><div class="hint" id="listInfo">Memuat data…</div></div><button class="btn secondary smallbtn" id="refreshBtn">SEGARKAN</button></div>
@@ -54,7 +55,7 @@ const app=initializeApp(firebaseConfig);
 const auth=getAuth(app), db=getDatabase(app);
 const creatorApp=initializeApp(firebaseConfig,"ryuzaLicenseCreator");
 const creatorAuth=getAuth(creatorApp);
-const $=id=>document.getElementById(id);let records=[],createdKey="",adminUid="",presenceData={},presenceUnsubscribe=null,licensesUnsubscribe=null,liveStatsTimer=null,presenceLoadError=false;
+const $=id=>document.getElementById(id);let records=[],createdKey="",adminUid="",presenceData={},presenceUnsubscribe=null,licensesUnsubscribe=null,liveStatsTimer=null,presenceLoadError=false,presenceErrorText="",serverTimeOffset=0,serverOffsetUnsubscribe=null;
 function showMsg(id,text,type=""){const el=$(id);el.textContent=text;el.className=`msg show ${type}`}
 function hideMsg(id){$(id).className="msg"}
 function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]))}
@@ -66,7 +67,7 @@ async function credentialsFor(key){const emailHash=await sha256Hex(`ryuza-licens
 async function ensureAdmin(user){const snap=await get(ref(db,`admins/${user.uid}`));if(snap.val()!==true)throw new Error(`Akun ini belum ditandai sebagai admin. UID kamu: ${user.uid}. Tambahkan /admins/${user.uid} = true di Realtime Database.`);adminUid=user.uid;$('connection').textContent="ADMIN ONLINE"}
 async function loadRecords(){hideMsg("listMsg");$('list').innerHTML='<div class="empty">Mengambil lisensi…</div>';const snap=await get(ref(db,"licenses"));const obj=snap.val()||{};records=Object.entries(obj).map(([uid,v])=>({uid,...v})).sort((a,b)=>(b.createdAtMs||0)-(a.createdAtMs||0));renderRecords()}
 function renderLiveStats(){
- const now=Date.now(),cutoff=now-90000,online=[];
+ const now=Date.now()+serverTimeOffset,cutoff=now-90000,online=[];
  const licenseMap=new Map(records.map(r=>[r.uid,r]));
  Object.entries(presenceData||{}).forEach(([uid,sessionMap])=>{
   const license=licenseMap.get(uid);if(!license||!license.active||Number(license.expiresAtMs||0)<=now)return;
@@ -75,19 +76,29 @@ function renderLiveStats(){
   if(deviceCount)online.push({uid,label:license.label||"Ryuza User",keyLast4:license.keyLast4||"----",lastSeen,deviceCount});
  });
  online.sort((a,b)=>b.lastSeen-a.lastSeen);
+ const rawPresenceUsers=Object.keys(presenceData||{}).length;
+ const rawPresenceSessions=Object.values(presenceData||{}).reduce((n,v)=>n+Object.keys(v||{}).length,0);
  const active=records.filter(r=>!!r.active&&Number(r.expiresAtMs||0)>now).length;
+ const diag=$('presenceDiagnostics');
+ if(diag){
+  if(presenceLoadError) diag.textContent=`Diagnostik: gagal membaca /presence. Firebase: ${presenceErrorText||'PERMISSION_DENIED / koneksi gagal'}`;
+  else if(!rawPresenceSessions) diag.textContent='Diagnostik: Firebase dapat dibaca, tetapi belum ada heartbeat di /presence. Buka APK terbaru, pastikan serial key aktif, dan biarkan aplikasi di depan layar sekitar 10–15 detik.';
+  else if(!online.length) diag.textContent=`Diagnostik: menerima ${rawPresenceSessions} sesi dari ${rawPresenceUsers} UID, tetapi tidak ada heartbeat yang memenuhi syarat 90 detik. Periksa status lisensi aktif dan timestamp.`;
+  else diag.textContent=`Diagnostik: ${rawPresenceSessions} sesi terdeteksi pada ${rawPresenceUsers} UID • waktu server diselaraskan (${Math.round(serverTimeOffset)} ms).`;
+ }
  $('onlineUserCount').textContent=String(online.length);
  $('activeKeyCount').textContent=String(active);
  $('totalKeyCount').textContent=String(records.length);
- if(presenceLoadError){$('onlineUserList').innerHTML='<div class="empty">Data pengguna online belum bisa dibaca. Perbarui database.rules.json v2.1.9 di Firebase Console → Realtime Database → Rules.</div>';return}
- if(!online.length){$('onlineUserList').innerHTML='<div class="empty">Belum ada pengguna online. Pastikan pengguna sudah memasang APK terbaru dan rules Firebase v2.1.9 sudah diterapkan.</div>';return}
+ if(presenceLoadError){$('onlineUserList').innerHTML=`<div class="empty">Gagal membaca data online: ${esc(presenceErrorText||'Firebase read error')}</div>`;return}
+ if(!online.length){$('onlineUserList').innerHTML='<div class="empty">Belum ada pengguna online saat ini.</div>';return}
  $('onlineUserList').innerHTML=online.map(u=>`<div class="live-user"><div><strong><span class="live-dot"></span>${esc(u.label)}</strong><div class="meta">Serial key •••• ${esc(u.keyLast4)}</div></div><div class="live-time">${u.deviceCount} sesi/perangkat<br>${esc(new Date(u.lastSeen).toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit",second:"2-digit"}))}</div></div>`).join("");
 }
-function stopLiveStats(){if(presenceUnsubscribe){presenceUnsubscribe();presenceUnsubscribe=null}if(licensesUnsubscribe){licensesUnsubscribe();licensesUnsubscribe=null}if(liveStatsTimer){clearInterval(liveStatsTimer);liveStatsTimer=null}presenceData={};presenceLoadError=false}
+function stopLiveStats(){if(presenceUnsubscribe){presenceUnsubscribe();presenceUnsubscribe=null}if(licensesUnsubscribe){licensesUnsubscribe();licensesUnsubscribe=null}if(serverOffsetUnsubscribe){serverOffsetUnsubscribe();serverOffsetUnsubscribe=null}if(liveStatsTimer){clearInterval(liveStatsTimer);liveStatsTimer=null}presenceData={};presenceLoadError=false;presenceErrorText=""}
 function startLiveStats(){
  stopLiveStats();$('liveConnection').textContent="MENGHUBUNGKAN…";$('liveConnection').className="status";
  licensesUnsubscribe=onValue(ref(db,"licenses"),snap=>{const obj=snap.val()||{};records=Object.entries(obj).map(([uid,v])=>({uid,...v})).sort((a,b)=>(b.createdAtMs||0)-(a.createdAtMs||0));renderRecords()},error=>{$('liveConnection').textContent="LISENSI ERROR";showMsg("listMsg",error.message||"Gagal membaca lisensi.","bad")});
- presenceUnsubscribe=onValue(ref(db,"presence"),snap=>{presenceData=snap.val()||{};presenceLoadError=false;$('liveConnection').textContent="REALTIME AKTIF";$('liveConnection').className="status";renderLiveStats()},error=>{$('liveConnection').textContent="RULES / KONEKSI ERROR";$('liveConnection').className="status off";presenceLoadError=true;renderLiveStats()});
+ serverOffsetUnsubscribe=onValue(ref(db,".info/serverTimeOffset"),snap=>{serverTimeOffset=Number(snap.val()||0);renderLiveStats()});
+ presenceUnsubscribe=onValue(ref(db,"presence"),snap=>{presenceData=snap.val()||{};presenceLoadError=false;presenceErrorText="";$('liveConnection').textContent="REALTIME AKTIF";$('liveConnection').className="status";renderLiveStats()},error=>{$('liveConnection').textContent="RULES / KONEKSI ERROR";$('liveConnection').className="status off";presenceLoadError=true;presenceErrorText=error?.message||error?.code||"PERMISSION_DENIED";renderLiveStats()});
  liveStatsTimer=setInterval(renderLiveStats,15000);
 }
 function renderRecords(){renderLiveStats();const q=$('search').value.trim().toLowerCase();const filtered=records.filter(r=>`${r.label||""} ${r.keyLast4||""}`.toLowerCase().includes(q));$('listInfo').textContent=`${filtered.length} lisensi • ${records.length} total`;

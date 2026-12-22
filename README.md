@@ -163,3 +163,10 @@ Folder pemindaian: `/storage/emulated/0/Download` (termasuk subfolder hingga ked
 
 ## Katalog image cache (v2.2.2)
 Gambar katalog disimpan ke penyimpanan internal aplikasi dan dipakai kembali ketika katalog dibuka lagi. Cache bertahan saat aplikasi ditutup/restart, dengan batas sekitar 180 MB. Menghapus data aplikasi atau uninstall akan menghapus cache.
+
+
+## Perbaikan statistik online v2.2.3
+- Pastikan file `admiserial-live-stats.html` (atau `firebase-simple/public/admin.html`) terbaru dipakai sebagai halaman admin. File `admiserial.html` lama tidak memuat diagnosa heartbeat realtime.
+- APK menampilkan status pengiriman heartbeat di halaman Beranda. `TERHUBUNG ke Firebase` berarti write presence berhasil; `GAGAL` menampilkan kode error yang perlu diperiksa.
+- Dashboard menggunakan `.info/serverTimeOffset` agar perbandingan timestamp tidak salah akibat jam komputer admin berbeda dari server. Dashboard juga menampilkan jumlah sesi mentah di `/presence`, sehingga dapat dibedakan antara data belum dikirim, data stale, dan permission denied.
+- File `database.rules.json`, `firebase-simple/database.rules.json`, dan `Ryuza-Realtime-Database-Rules-Corrected.json` disamakan. Publish rules pada project Firebase `skinml-8871f`.

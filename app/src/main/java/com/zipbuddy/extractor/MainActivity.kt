@@ -176,6 +176,7 @@ class MainActivity : Activity() {
     private lateinit var storageStatusText: TextView
 
     private lateinit var statusText: TextView
+    private var presenceStatusText: TextView? = null
     private lateinit var zipNameText: TextView
     private lateinit var scanButton: Button
     private lateinit var extractButton: Button
@@ -656,21 +657,38 @@ class MainActivity : Activity() {
         mainHandler.postDelayed(presenceHeartbeat, 45_000L)
     }
 
+    private fun updatePresenceStatus(message: String, success: Boolean) {
+        runOnUiThread {
+            presenceStatusText?.text = message
+            presenceStatusText?.setTextColor(if (success) Color.rgb(112, 224, 177) else Color.rgb(255, 177, 161))
+        }
+    }
+
     /** Presence writes are best-effort; a monitoring failure must never block ZIP extraction. */
     private fun queuePresenceUpdate(online: Boolean) {
-        val uid = activeLicenseUid ?: return
-        val idToken = activeLicenseIdToken ?: return
+        val uid = activeLicenseUid
+        val idToken = activeLicenseIdToken
+        if (uid.isNullOrBlank() || idToken.isNullOrBlank()) {
+            if (online) updatePresenceStatus("Statistik pengguna: belum ada sesi lisensi aktif", false)
+            return
+        }
         val sessionId = presenceSessionId
         try {
             presenceExecutor.execute {
                 try {
                     firebaseWritePresence(uid, sessionId, idToken, online)
+                    Log.i("RyuzaPresence", "Presence update OK (online=$online, uid=$uid)")
+                    updatePresenceStatus(if (online) "Statistik pengguna: TERHUBUNG ke Firebase" else "Statistik pengguna: OFFLINE", true)
                 } catch (error: Exception) {
-                    Log.w("RyuzaPresence", "Presence update failed (online=$online)", error)
+                    val detail = (error.message ?: error.javaClass.simpleName).take(110)
+                    Log.w("RyuzaPresence", "Presence update failed (online=$online): $detail", error)
+                    updatePresenceStatus("Statistik pengguna: GAGAL • $detail", false)
                 }
             }
         } catch (error: Exception) {
+            val detail = error.message ?: "executor tidak tersedia"
             Log.w("RyuzaPresence", "Presence executor is unavailable", error)
+            if (online) updatePresenceStatus("Statistik pengguna: GAGAL • $detail", false)
         }
     }
 
@@ -806,6 +824,8 @@ class MainActivity : Activity() {
         renderHistory()
         renderErrors()
         renderCatalogList()
+        // Build the diagnostic row first, then send an immediate heartbeat so its result is visible.
+        if (activityInForeground && licenseVerified) startPresenceHeartbeat()
         mainHandler.postDelayed({ if (!isFinishing && licenseVerified) checkShizuku() }, 450L)
         showSupportDialog()
     }
@@ -952,6 +972,11 @@ class MainActivity : Activity() {
         statusText = label("Memeriksa koneksi Shizuku…", 12f, Color.rgb(225, 230, 248), true).apply { setPadding(dp(9), 0, 0, 0) }
         statusRow.addView(statusText)
         statusCard.addView(statusRow)
+        val presenceInfo = label("Statistik pengguna: menunggu koneksi Firebase…", 10f, Color.rgb(153, 165, 196), false).apply {
+            setPadding(dp(16), dp(9), 0, 0)
+        }
+        presenceStatusText = presenceInfo
+        statusCard.addView(presenceInfo)
         content.addView(statusCard, params(top = 13))
 
         val stats = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
