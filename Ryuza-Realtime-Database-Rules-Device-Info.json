@@ -1,0 +1,136 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "admins": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": false
+      }
+    },
+    "licenses": {
+      ".read": "auth != null && root.child('admins').child(auth.uid).val() === true",
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || root.child('admins').child(auth.uid).val() === true)",
+        ".write": "auth != null && root.child('admins').child(auth.uid).val() === true",
+        ".validate": "newData.hasChildren(['active', 'expiresAtMs', 'keyLast4', 'createdAtMs', 'updatedAtMs'])",
+        "active": {
+          ".validate": "newData.isBoolean()"
+        },
+        "expiresAtMs": {
+          ".validate": "newData.isNumber() && newData.val() > 0"
+        },
+        "keyLast4": {
+          ".validate": "newData.isString() && newData.val().length <= 4"
+        },
+        "createdAtMs": {
+          ".validate": "newData.isNumber() && newData.val() > 0"
+        },
+        "updatedAtMs": {
+          ".validate": "newData.isNumber() && newData.val() > 0"
+        },
+        "label": {
+          ".validate": "newData.isString() && newData.val().length <= 80"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "presence": {
+      ".read": "auth != null && root.child('admins').child(auth.uid).val() === true",
+      "$uid": {
+        "$sessionId": {
+          ".write": "auth != null && auth.uid === $uid && root.child('licenses').child($uid).child('active').val() === true && root.child('licenses').child($uid).child('expiresAtMs').isNumber() && root.child('licenses').child($uid).child('expiresAtMs').val() > now",
+          ".validate": "newData.hasChildren(['online', 'lastSeenAtMs'])",
+          "online": {
+            ".validate": "newData.isBoolean()"
+          },
+          "lastSeenAtMs": {
+            ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= now + 30000"
+          },
+          "brand": {
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          },
+          "model": {
+            ".validate": "newData.isString() && newData.val().length <= 80"
+          },
+          "androidVersion": {
+            ".validate": "newData.isString() && newData.val().length <= 30"
+          },
+          "androidSdk": {
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 1000"
+          },
+          "batteryPercent": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100"
+          },
+          "batteryStatus": {
+            ".validate": "newData.isString() && newData.val().length <= 24"
+          },
+          "charging": {
+            ".validate": "newData.isBoolean()"
+          },
+          "appVersion": {
+            ".validate": "newData.isString() && newData.val().length <= 32"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
+    },
+    "appControl": {
+      ".read": "auth != null && (root.child('admins').child(auth.uid).val() === true || (root.child('licenses').child(auth.uid).child('active').val() === true && root.child('licenses').child(auth.uid).child('expiresAtMs').isNumber() && root.child('licenses').child(auth.uid).child('expiresAtMs').val() > now))",
+      ".write": "auth != null && root.child('admins').child(auth.uid).val() === true",
+      "latestVersionCode": {
+        ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 1000000"
+      },
+      "latestVersionName": {
+        ".validate": "newData.isString() && newData.val().length <= 32"
+      },
+      "minSupportedVersionCode": {
+        ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000"
+      },
+      "updateUrl": {
+        ".validate": "newData.isString() && newData.val().length <= 500"
+      },
+      "updateMessage": {
+        ".validate": "newData.isString() && newData.val().length <= 500"
+      },
+      "maintenanceEnabled": {
+        ".validate": "newData.isBoolean()"
+      },
+      "maintenanceMessage": {
+        ".validate": "newData.isString() && newData.val().length <= 400"
+      },
+      "$other": {
+        ".validate": false
+      }
+    },
+    "appNotifications": {
+      ".read": "auth != null && (root.child('admins').child(auth.uid).val() === true || (root.child('licenses').child(auth.uid).child('active').val() === true && root.child('licenses').child(auth.uid).child('expiresAtMs').isNumber() && root.child('licenses').child(auth.uid).child('expiresAtMs').val() > now))",
+      "$notificationId": {
+        ".write": "auth != null && root.child('admins').child(auth.uid).val() === true",
+        ".validate": "newData.hasChildren(['title', 'body', 'createdAtMs', 'active'])",
+        "title": {
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 80"
+        },
+        "body": {
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 1000"
+        },
+        "url": {
+          ".validate": "newData.isString() && newData.val().length <= 500"
+        },
+        "createdAtMs": {
+          ".validate": "newData.isNumber() && newData.val() > 0"
+        },
+        "active": {
+          ".validate": "newData.isBoolean()"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    }
+  }
+}

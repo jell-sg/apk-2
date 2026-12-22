@@ -80,8 +80,8 @@ android {
         applicationId = "com.zipbuddy.extractor"
         minSdk = 26
         targetSdk = 36
-        versionCode = 36
-        versionName = "2.3.2"
+        versionCode = 38
+        versionName = "2.3.4"
     }
 }
 

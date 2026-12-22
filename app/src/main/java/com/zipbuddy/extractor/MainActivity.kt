@@ -9,6 +9,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.database.Cursor
@@ -73,6 +74,20 @@ class MainActivity : Activity() {
         val image: String,
         val options: List<CatalogOption>
     )
+    private data class AdminNotice(
+        val id: String,
+        val title: String,
+        val body: String,
+        val url: String,
+        val createdAtMs: Long
+    )
+
+    private class RemoteControlException(
+        val kind: String,
+        val detail: String,
+        val updateUrl: String,
+        val requiredVersion: Long
+    ) : Exception(detail)
 
     private val catalogSkins: List<CatalogSkin> by lazy { loadCatalogData() }
     private val catalogImageCache = object : LruCache<String, Bitmap>(12 * 1024) {
@@ -120,6 +135,12 @@ class MainActivity : Activity() {
     @Volatile private var lastFirebaseServerElapsedMs = 0L
     @Volatile private var licenseVerified = false
     @Volatile private var licenseCheckInProgress = false
+    @Volatile private var remoteControlBlocked = false
+    private var remoteControlSerial = ""
+    private var notificationButton: TextView? = null
+    private var adminNotices: List<AdminNotice> = emptyList()
+    private var notificationsFetchInProgress = false
+    private var lastNotificationFetchElapsed = 0L
     private var lastLicenseCheckAt = 0L
     private val presenceHeartbeat = object : Runnable {
         override fun run() {
@@ -136,6 +157,14 @@ class MainActivity : Activity() {
                 if (saved.isNotBlank()) verifySerialKey(saved, automatic = true)
             }
             if (licenseVerified) mainHandler.postDelayed(this, 60_000L)
+        }
+    }
+    private val adminNotificationPoll = object : Runnable {
+        override fun run() {
+            if (licenseVerified && activityInForeground) {
+                refreshAdminNotifications()
+                mainHandler.postDelayed(this, 60_000L)
+            }
         }
     }
     private var licenseInput: EditText? = null
@@ -316,9 +345,19 @@ class MainActivity : Activity() {
         }
     }
 
+    @Deprecated("Back navigation is disabled while a mandatory app update or maintenance notice is active")
+    override fun onBackPressed() {
+        if (remoteControlBlocked) {
+            Toast.makeText(this, "Ikuti informasi pembaruan untuk menggunakan aplikasi.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        super.onBackPressed()
+    }
+
     override fun onDestroy() {
         stopHomeLogoAnimations()
         mainHandler.removeCallbacks(presenceHeartbeat)
+        mainHandler.removeCallbacks(adminNotificationPoll)
         stopProgressIllustrationAnimation()
         if (licenseVerified) queuePresenceUpdate(false)
         mainHandler.removeCallbacksAndMessages(null)
@@ -342,7 +381,12 @@ class MainActivity : Activity() {
         activityInForeground = true
         applyImmersiveMode()
         if (::pageHost.isInitialized && selectedPage == 0) startHomeLogoAnimations()
-        if (licenseVerified) startPresenceHeartbeat()
+        if (licenseVerified) {
+            startPresenceHeartbeat()
+            refreshAdminNotifications()
+            mainHandler.removeCallbacks(adminNotificationPoll)
+            mainHandler.postDelayed(adminNotificationPoll, 60_000L)
+        }
         val savedSerial = readLicenseSecret("serial").orEmpty()
         if (licenseVerified && savedSerial.isNotBlank() && !licenseCheckInProgress &&
             SystemClock.elapsedRealtime() - lastLicenseCheckAt > 60_000L) {
@@ -354,6 +398,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         activityInForeground = false
         mainHandler.removeCallbacks(presenceHeartbeat)
+        mainHandler.removeCallbacks(adminNotificationPoll)
         stopProgressIllustrationAnimation()
         if (licenseVerified) queuePresenceUpdate(false)
         stopHomeLogoAnimations()
@@ -526,6 +571,14 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(0, dp(8), 0, 0)
         })
+        panel.addView(label(
+            "Saat aplikasi digunakan, admin dapat melihat merek/model HP, versi Android, baterai, dan versi aplikasi. Kami tidak mengirim IMEI, nomor telepon, kontak, atau lokasi. ",
+            8f, Color.rgb(132, 148, 177), false
+        ).apply {
+            gravity = Gravity.CENTER
+            setLineSpacing(dp(2).toFloat(), 1f)
+            setPadding(dp(8), dp(9), dp(8), 0)
+        })
 
         outer.addView(panel, LinearLayout.LayoutParams(minOf(dp(460), resources.displayMetrics.widthPixels - dp(44)), -2))
         outer.addView(label("SCRIPT MANAGER  ·  PREMIUM EXPERIENCE", 9f, Color.rgb(100, 117, 151), true).apply {
@@ -595,6 +648,29 @@ class MainActivity : Activity() {
                 if (expiresAt <= 0L) throw IllegalStateException("LICENSE_EXPIRED")
                 if (serverNow <= 0L) throw IllegalStateException("SERVER_TIME_UNAVAILABLE")
                 if (serverNow >= expiresAt) throw IllegalStateException("LICENSE_EXPIRED")
+
+                // Server-controlled maintenance and mandatory-update gate.
+                // The node contains only public release metadata and is readable by active license users.
+                val appControl = firebaseGet("$firebaseDatabaseUrl/appControl.json", idToken)
+                val currentVersionCode = packageManager.getPackageInfo(packageName, 0).versionCode.toLong()
+                val latestVersionCode = appControl.optLong("latestVersionCode", 0L)
+                val minimumVersionCode = appControl.optLong("minSupportedVersionCode", 0L)
+                val updateUrl = appControl.optString("updateUrl", "").trim()
+                val updateMessage = appControl.optString("updateMessage", "Versi aplikasi ini sudah tidak didukung. Perbarui untuk melanjutkan.")
+                val maintenanceMessage = appControl.optString("maintenanceMessage", "Aplikasi sedang dalam pemeliharaan. Silakan coba lagi nanti.")
+                if (appControl.optBoolean("maintenanceEnabled", false)) {
+                    throw RemoteControlException("MAINTENANCE", maintenanceMessage, updateUrl, latestVersionCode)
+                }
+                if (minimumVersionCode > 0L && currentVersionCode < minimumVersionCode) {
+                    val latestName = appControl.optString("latestVersionName", "")
+                    val detail = buildString {
+                        append(updateMessage.ifBlank { "Versi aplikasi ini sudah tidak didukung. Perbarui untuk melanjutkan." })
+                        if (latestName.isNotBlank()) append("\nVersi terbaru: ").append(latestName)
+                        append("\nVersi minimum yang diizinkan: ").append(minimumVersionCode)
+                    }
+                    throw RemoteControlException("UPDATE_REQUIRED", detail, updateUrl, minimumVersionCode)
+                }
+
                 // Keep licence material encrypted with a non-exportable Android Keystore key.
                 writeLicenseSecret("serial", serial)
                 writeLicenseSecret("simple_auth_refresh_token", tokenAndUid.third)
@@ -607,6 +683,7 @@ class MainActivity : Activity() {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     licenseCheckInProgress = false
                     licenseVerified = true
+                    remoteControlBlocked = false
                     lastLicenseCheckAt = SystemClock.elapsedRealtime()
                     setLicenseBusy(false)
                     if (activityInForeground) startPresenceHeartbeat()
@@ -625,6 +702,13 @@ class MainActivity : Activity() {
                     mainHandler.removeCallbacks(periodicLicenseCheck)
                     mainHandler.removeCallbacks(presenceHeartbeat)
                     setLicenseBusy(false)
+                    val remoteError = error as? RemoteControlException
+                    if (remoteError != null) {
+                        remoteControlSerial = serial
+                        showRemoteControlScreen(remoteError)
+                        return@runOnUiThread
+                    }
+                    remoteControlBlocked = false
                     val message = readableLicenseError(error.message)
                     if (appWasAlreadyOpen) showLicenseGate(serial)
                     updateLicenseStatus(message, false)
@@ -632,6 +716,83 @@ class MainActivity : Activity() {
                 }
             }
         }.start()
+    }
+
+    private fun showRemoteControlScreen(remote: RemoteControlException) {
+        remoteControlBlocked = true
+        stopHomeLogoAnimations()
+        mainHandler.removeCallbacks(presenceHeartbeat)
+        mainHandler.removeCallbacks(periodicLicenseCheck)
+        mainHandler.removeCallbacks(adminNotificationPoll)
+        val updateRequired = remote.kind == "UPDATE_REQUIRED"
+        val root = ScrollView(this).apply {
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_NEVER
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(6, 10, 22), Color.rgb(13, 19, 39), Color.rgb(24, 19, 48)))
+        }
+        val outer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(22), dp(28), dp(22), dp(28))
+        }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(22), dp(24), dp(22), dp(22))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(24, 33, 57), Color.rgb(16, 23, 42))).apply {
+                cornerRadius = dp(26).toFloat()
+                setStroke(dp(1), Color.rgb(73, 84, 121))
+            }
+            elevation = dp(8).toFloat()
+        }
+        panel.addView(mascotBadge(88), LinearLayout.LayoutParams(dp(88), dp(88)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            bottomMargin = dp(15)
+        })
+        panel.addView(pill(if (updateRequired) "PEMBARUAN WAJIB" else "PEMELIHARAAN SISTEM",
+            if (updateRequired) Color.rgb(63, 48, 94) else Color.rgb(65, 55, 36),
+            if (updateRequired) Color.rgb(220, 207, 255) else Color.rgb(255, 221, 155)))
+        panel.addView(label(if (updateRequired) "Perbarui Aplikasi" else "Sedang Maintenance",
+            23f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(13), 0, dp(8))
+        })
+        panel.addView(label(remote.detail, 12f, Color.rgb(181, 194, 220), false).apply {
+            gravity = Gravity.CENTER
+            setLineSpacing(dp(3).toFloat(), 1f)
+            setPadding(dp(2), 0, dp(2), dp(16))
+        }, LinearLayout.LayoutParams(-1, -2))
+
+        if (updateRequired) {
+            val download = primaryButton("UNDUH PEMBARUAN  →") {
+                val target = remote.updateUrl.trim()
+                if (target.startsWith("https://", true)) {
+                    try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target))) }
+                    catch (_: Exception) { Toast.makeText(this, "Link update tidak dapat dibuka.", Toast.LENGTH_LONG).show() }
+                } else {
+                    Toast.makeText(this, "Link update belum diatur admin. Hubungi admin.", Toast.LENGTH_LONG).show()
+                }
+            }
+            panel.addView(download, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(5) })
+        } else if (remote.updateUrl.startsWith("https://", true)) {
+            panel.addView(makeSecondaryButton("LIHAT INFORMASI PEMBARUAN") {
+                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(remote.updateUrl))) } catch (_: Exception) { }
+            }, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(5) })
+        }
+        panel.addView(makeSecondaryButton("CEK KEMBALI") {
+            val serial = remoteControlSerial.ifBlank { readLicenseSecret("serial").orEmpty() }
+            if (serial.isBlank()) showLicenseGate() else verifySerialKey(serial, automatic = true)
+        }, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(9) })
+        panel.addView(label("RYUZA OFFICIAL  •  PEMERIKSAAN VERSI OTOMATIS", 9f,
+            Color.rgb(114, 128, 164), true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(18), 0, 0)
+        })
+        outer.addView(panel, LinearLayout.LayoutParams(-1, -2))
+        root.addView(outer, FrameLayout.LayoutParams(-1, -1))
+        setContentView(root)
     }
 
     /**
@@ -804,6 +965,58 @@ class MainActivity : Activity() {
         }
     }
 
+    /**
+     * Collects a small, transparent device snapshot for the admin's active-licence dashboard.
+     * No hardware identifier, phone number, contacts, files, or location is collected.
+     */
+    private fun collectDevicePresenceInfo(): JSONObject {
+        val batteryIntent = try {
+            applicationContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        } catch (error: Exception) {
+            Log.w("RyuzaPresence", "Unable to read battery status", error)
+            null
+        }
+
+        val level = batteryIntent?.getIntExtra("level", -1) ?: -1
+        val scale = batteryIntent?.getIntExtra("scale", -1) ?: -1
+        val batteryPercent = if (level >= 0 && scale > 0) {
+            ((level * 100f) / scale).toInt().coerceIn(0, 100)
+        } else -1
+        val batteryStatusCode = batteryIntent?.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val charging = batteryStatusCode == android.os.BatteryManager.BATTERY_STATUS_CHARGING ||
+            batteryStatusCode == android.os.BatteryManager.BATTERY_STATUS_FULL
+        val batteryStatus = when (batteryStatusCode) {
+            android.os.BatteryManager.BATTERY_STATUS_CHARGING -> "Mengisi"
+            android.os.BatteryManager.BATTERY_STATUS_FULL -> "Penuh"
+            android.os.BatteryManager.BATTERY_STATUS_DISCHARGING -> "Mengosongkan"
+            android.os.BatteryManager.BATTERY_STATUS_NOT_CHARGING -> "Tidak mengisi"
+            else -> "Tidak diketahui"
+        }
+        fun clean(value: String?, limit: Int): String = (value ?: "")
+            .replace(Regex("[\r\n\t]+"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .take(limit)
+            .ifBlank { "Tidak diketahui" }
+
+        val appVersion = try {
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "Tidak diketahui"
+        } catch (_: Exception) {
+            "Tidak diketahui"
+        }
+
+        val info = JSONObject()
+            .put("brand", clean(Build.MANUFACTURER, 40))
+            .put("model", clean(Build.MODEL, 80))
+            .put("androidVersion", clean(Build.VERSION.RELEASE, 30))
+            .put("androidSdk", Build.VERSION.SDK_INT)
+            .put("batteryStatus", batteryStatus)
+            .put("charging", charging)
+            .put("appVersion", clean(appVersion, 32))
+        if (batteryPercent >= 0) info.put("batteryPercent", batteryPercent)
+        return info
+    }
+
     /** Writes only the current authenticated user's session. */
     private fun firebaseWritePresence(uid: String, sessionId: String, idToken: String, online: Boolean) {
         val encodedUid = java.net.URLEncoder.encode(uid, "UTF-8")
@@ -813,6 +1026,12 @@ class MainActivity : Activity() {
         val body = JSONObject()
             .put("online", online)
             .put("lastSeenAtMs", currentFirebaseServerTimeMs())
+        val deviceInfo = collectDevicePresenceInfo()
+        val deviceKeys = deviceInfo.keys()
+        while (deviceKeys.hasNext()) {
+            val key = deviceKeys.next()
+            body.put(key, deviceInfo.get(key))
+        }
         var connection: HttpURLConnection? = null
         try {
             connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
@@ -945,12 +1164,23 @@ class MainActivity : Activity() {
         renderHistory()
         renderErrors()
         renderCatalogList()
+        // Admin announcements are loaded only after a valid license session is established.
+        refreshAdminNotifications(force = true)
+        mainHandler.removeCallbacks(adminNotificationPoll)
+        if (activityInForeground) mainHandler.postDelayed(adminNotificationPoll, 60_000L)
         // Build the diagnostic row first, then send an immediate heartbeat so its result is visible.
         if (activityInForeground && licenseVerified) startPresenceHeartbeat()
         mainHandler.postDelayed({ if (!isFinishing && licenseVerified) checkShizuku() }, 450L)
     }
 
     private fun buildUi() {
+        // The UI can be rebuilt after a mandatory update or maintenance gate is cleared.
+        stopHomeLogoAnimations()
+        pageViews.clear()
+        navItems.clear()
+        notificationButton = null
+        homeLogoImage = null
+        homeLogoRing = null
         window.statusBarColor = Color.rgb(9, 12, 27)
         window.navigationBarColor = Color.rgb(9, 12, 27)
         applyImmersiveMode()
@@ -1044,6 +1274,19 @@ class MainActivity : Activity() {
         texts.addView(label("RYUZA OFFICIAL", 13f, Color.WHITE, true))
         texts.addView(label("SCRIPT MANAGER", 9f, Color.rgb(153, 165, 196), true))
         header.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
+        notificationButton = TextView(this).apply {
+            text = "\uD83D\uDD14"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(222, 215, 255))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = rounded(Color.rgb(35, 42, 73), 14)
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Notifikasi admin"
+            setOnClickListener { tapFeedback(this); showAdminNotificationInbox() }
+        }
+        header.addView(notificationButton, LinearLayout.LayoutParams(-2, dp(42)).apply { marginEnd = dp(7) })
         header.addView(pill("OFFICIAL", Color.rgb(35, 50, 72), Color.rgb(166, 216, 255)))
         return header
     }
@@ -3427,6 +3670,121 @@ class MainActivity : Activity() {
         dialog.window?.setLayout(minOf(dp(360), maxWidth), -2)
         applyImmersiveToWindow(dialog.window)
 
+    }
+
+    private fun updateNotificationButton() {
+        val unread = adminNotices.count { !isAdminNoticeSeen(it.id) }
+        notificationButton?.text = if (unread > 0) "\uD83D\uDD14  $unread" else "\uD83D\uDD14"
+        notificationButton?.contentDescription = if (unread > 0) "$unread notifikasi belum dibaca" else "Notifikasi admin"
+    }
+
+    private fun seenAdminNoticeIds(): MutableSet<String> {
+        return licensePrefs.getString("seen_admin_notice_ids", "").orEmpty()
+            .split('|').filter { it.isNotBlank() }.toMutableSet()
+    }
+
+    private fun isAdminNoticeSeen(id: String): Boolean = seenAdminNoticeIds().contains(id)
+
+    private fun markAdminNoticesSeen(ids: List<String>) {
+        val all = seenAdminNoticeIds()
+        all.addAll(ids)
+        val bounded = all.toList().takeLast(250)
+        licensePrefs.edit().putString("seen_admin_notice_ids", bounded.joinToString("|")).apply()
+        updateNotificationButton()
+    }
+
+    private fun refreshAdminNotifications(force: Boolean = false) {
+        val uid = activeLicenseUid ?: return
+        val token = activeLicenseIdToken ?: return
+        if (!licenseVerified || !activityInForeground || notificationsFetchInProgress) return
+        val now = SystemClock.elapsedRealtime()
+        if (!force && now - lastNotificationFetchElapsed < 30_000L) return
+        notificationsFetchInProgress = true
+        lastNotificationFetchElapsed = now
+        Thread {
+            try {
+                val raw = firebaseGet("$firebaseDatabaseUrl/appNotifications.json", token)
+                val loaded = mutableListOf<AdminNotice>()
+                val keys = raw.keys()
+                while (keys.hasNext()) {
+                    val id = keys.next()
+                    val item = raw.optJSONObject(id) ?: continue
+                    if (!item.optBoolean("active", false)) continue
+                    val title = item.optString("title", "Informasi Ryuza Official").take(80)
+                    val body = item.optString("body", "").take(1000)
+                    val url = item.optString("url", "").trim().take(500)
+                    val created = item.optLong("createdAtMs", 0L)
+                    loaded.add(AdminNotice(id, title, body, url, created))
+                }
+                loaded.sortByDescending { it.createdAtMs }
+                runOnUiThread {
+                    adminNotices = loaded.take(50)
+                    notificationsFetchInProgress = false
+                    updateNotificationButton()
+                    val announced = licensePrefs.getString("announced_admin_notice_ids", "").orEmpty()
+                        .split('|').filter { it.isNotBlank() }.toMutableSet()
+                    val fresh = adminNotices.firstOrNull { !isAdminNoticeSeen(it.id) && !announced.contains(it.id) }
+                    if (fresh != null && activityInForeground && !isFinishing && !isDestroyed) {
+                        announced.add(fresh.id)
+                        licensePrefs.edit().putString("announced_admin_notice_ids", announced.toList().takeLast(250).joinToString("|")).apply()
+                        showFinishedNotification(fresh.title, fresh.body)
+                    }
+                }
+            } catch (error: Exception) {
+                Log.w("RyuzaNotices", "Unable to load admin notifications", error)
+                runOnUiThread { notificationsFetchInProgress = false }
+            }
+        }.start()
+    }
+
+    private fun showAdminNotificationInbox() {
+        val items = adminNotices
+        if (items.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("Notifikasi Ryuza")
+                .setMessage(if (licenseVerified) "Belum ada pengumuman dari admin." else "Login dengan serial key aktif untuk melihat notifikasi.")
+                .setPositiveButton("TUTUP", null)
+                .show()
+            if (licenseVerified) refreshAdminNotifications(force = true)
+            return
+        }
+        val scroll = ScrollView(this)
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(17), dp(8), dp(17), dp(8))
+        }
+        items.take(25).forEach { notice ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                background = rounded(Color.rgb(22, 31, 54), 15)
+            }
+            card.addView(label(notice.title, 14f, Color.WHITE, true))
+            card.addView(label(notice.body, 11f, Color.rgb(184, 196, 221), false).apply {
+                setPadding(0, dp(6), 0, dp(5)); setLineSpacing(dp(2).toFloat(), 1f)
+            })
+            if (notice.createdAtMs > 0L) card.addView(label(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, Locale("id", "ID")).format(Date(notice.createdAtMs)), 9f, Color.rgb(139, 154, 185), false))
+            if (notice.url.startsWith("https://", true)) {
+                card.addView(makeSecondaryButton("BUKA TAUTAN  ↗") {
+                    try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(notice.url))) }
+                    catch (_: Exception) { Toast.makeText(this, "Tautan tidak dapat dibuka.", Toast.LENGTH_SHORT).show() }
+                }, params(top = 8))
+            }
+            list.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
+        }
+        scroll.addView(list)
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Notifikasi Admin")
+            .setView(scroll)
+            .setPositiveButton("TUTUP", null)
+            .create()
+        dialog.setOnDismissListener {
+            markAdminNoticesSeen(items.map { it.id })
+        }
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setLayout(minOf(dp(390), resources.displayMetrics.widthPixels - dp(32)), minOf(dp(560), resources.displayMetrics.heightPixels - dp(90)))
+        markAdminNoticesSeen(items.map { it.id })
     }
 
     private fun createNotificationChannel() {

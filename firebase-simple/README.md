@@ -105,3 +105,6 @@ This no-Functions approach is only a hardening layer, not absolute anti-tamper p
 The admin dashboard subscribes to `/presence` and `/licenses` in realtime. It displays unique serial-key accounts with a fresh heartbeat (90-second window), the count of active/unexpired license records, the total number of stored licence accounts, and a masked live-user list. One serial key used on multiple devices is counted as one account, with its session count shown in the list. The APK sends heartbeat updates every 45 seconds only while foregrounded. Stale presence records may remain in the database but are not counted as online.
 
 The `presence` rules are intentionally restricted: a valid user account may write only under its own auth UID; only an admin may read the full presence tree. Deploy the supplied `database.rules.json` before expecting live statistics.
+
+## Device details in admin dashboard (v2.3.3)
+Publish the root `database.rules.json` / `Ryuza-Realtime-Database-Rules-Device-Info.json` to Realtime Database. The app sends brand/model, Android release/API, battery percentage/status, charging state, and app version in each authenticated presence session. Admin read access remains restricted to `/presence`; a user can only write beneath their own authenticated UID.
