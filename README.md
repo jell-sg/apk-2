@@ -1,4 +1,4 @@
-# Ryuza Official Script v2.3.0
+# Ryuza Official Script v2.3.1
 
 Penyegaran antarmuka untuk rilis publik: layar aktivasi serial key kini menjadi fokus utama dengan tombol tempel clipboard, status lisensi yang jelas, dan animasi masuk yang halus. Halaman Beranda, Katalog, Folder Download, Pemindai ZIP, Riwayat, Komunitas, dan Pengaturan memakai bahasa Indonesia yang lebih ringkas, kartu konsisten, tombol premium, serta navigasi dengan transisi lembut.
 

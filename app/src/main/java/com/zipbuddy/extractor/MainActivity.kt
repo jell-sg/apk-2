@@ -533,7 +533,7 @@ class MainActivity : Activity() {
             letterSpacing = 0.08f
             setPadding(0, dp(22), 0, 0)
         })
-        root.addView(outer, ScrollView.LayoutParams(-1, -1))
+        root.addView(outer, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
         applyImmersiveMode()
         panel.alpha = 0f
