@@ -116,6 +116,7 @@ class MainActivity : Activity() {
     @Volatile private var activeLicenseIdToken: String? = null
     @Volatile private var activityInForeground = false
     @Volatile private var lastFirebaseServerDateMs = 0L
+    @Volatile private var lastFirebaseServerElapsedMs = 0L
     @Volatile private var licenseVerified = false
     @Volatile private var licenseCheckInProgress = false
     private var lastLicenseCheckAt = 0L
@@ -696,7 +697,20 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Writes only the current user's session. Firebase resolves .sv timestamp on the server. */
+    /** Estimate Firebase server time from its HTTP Date header; avoids sending a .sv placeholder through strict validation. */
+    private fun currentFirebaseServerTimeMs(): Long {
+        val serverAnchor = lastFirebaseServerDateMs
+        val elapsedAnchor = lastFirebaseServerElapsedMs
+        return if (serverAnchor > 0L && elapsedAnchor > 0L) {
+            val elapsed = (SystemClock.elapsedRealtime() - elapsedAnchor).coerceAtLeast(0L)
+            serverAnchor + elapsed
+        } else {
+            // Fallback only until the first successful Firebase response supplies its Date header.
+            System.currentTimeMillis()
+        }
+    }
+
+    /** Writes only the current authenticated user's session. */
     private fun firebaseWritePresence(uid: String, sessionId: String, idToken: String, online: Boolean) {
         val encodedUid = java.net.URLEncoder.encode(uid, "UTF-8")
         val encodedSession = java.net.URLEncoder.encode(sessionId, "UTF-8")
@@ -704,7 +718,7 @@ class MainActivity : Activity() {
         val endpoint = "$firebaseDatabaseUrl/presence/$encodedUid/$encodedSession.json?auth=$encodedToken"
         val body = JSONObject()
             .put("online", online)
-            .put("lastSeenAtMs", JSONObject().put(".sv", "timestamp"))
+            .put("lastSeenAtMs", currentFirebaseServerTimeMs())
         var connection: HttpURLConnection? = null
         try {
             connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
@@ -720,6 +734,11 @@ class MainActivity : Activity() {
             if (status !in 200..299) {
                 val raw = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
                 throw IllegalStateException("Firebase presence HTTP $status: ${raw.take(160)}")
+            }
+            val responseServerDate = connection.date
+            if (responseServerDate > 0L) {
+                lastFirebaseServerDateMs = responseServerDate
+                lastFirebaseServerElapsedMs = SystemClock.elapsedRealtime()
             }
             connection.inputStream?.close()
         } finally {
@@ -740,7 +759,11 @@ class MainActivity : Activity() {
             }
             val status = connection.responseCode
             // The Date header is supplied by Firebase infrastructure, not by the handset clock.
-            lastFirebaseServerDateMs = connection.date
+            val responseServerDate = connection.date
+            if (responseServerDate > 0L) {
+                lastFirebaseServerDateMs = responseServerDate
+                lastFirebaseServerElapsedMs = SystemClock.elapsedRealtime()
+            }
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty().trim()
             if (status !in 200..299) {

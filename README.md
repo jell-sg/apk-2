@@ -1,4 +1,4 @@
-# Ryuza Official Script v2.2.4
+# Ryuza Official Script v2.2.5
 
 Popup status kini memakai ilustrasi animasi Sukses, Loading, Gagal, Error, Informasi, dan Peringatan dari aset lokal. Gambar berganti dengan transisi sehingga tidak memerlukan koneksi internet.
 
@@ -173,3 +173,20 @@ Gambar katalog disimpan ke penyimpanan internal aplikasi dan dipakai kembali ket
 - APK menampilkan status pengiriman heartbeat di halaman Beranda. `TERHUBUNG ke Firebase` berarti write presence berhasil; `GAGAL` menampilkan kode error yang perlu diperiksa.
 - Dashboard menggunakan `.info/serverTimeOffset` agar perbandingan timestamp tidak salah akibat jam komputer admin berbeda dari server. Dashboard juga menampilkan jumlah sesi mentah di `/presence`, sehingga dapat dibedakan antara data belum dikirim, data stale, dan permission denied.
 - File `database.rules.json`, `firebase-simple/database.rules.json`, dan `Ryuza-Realtime-Database-Rules-Corrected.json` disamakan. Publish rules pada project Firebase `skinml-8871f`.
+
+
+## v2.2.5 — Presence Permission Fix
+
+- Presence writes are limited to the authenticated user's own `/presence/{uid}/{sessionId}` node. The admin-only read rule remains unchanged.
+- Presence heartbeat uses a numeric timestamp estimated from Firebase's HTTP `Date` header instead of a nested server-value placeholder.
+- Updated all bundled Realtime Database rules; online dashboard still counts only active, non-expired licences.
+- Publish `database.rules.json` to Firebase project `skinml-8871f` before testing this build.
+
+
+## Presence troubleshooting (v2.2.5)
+
+- The app writes to `/presence/{auth.uid}/{sessionId}` using the Firebase license Auth token.
+- The write rule requires authentication, matching UID, and an existing `/licenses/{uid}` record. It does not depend on the `active` or `expiresAtMs` child types.
+- `/presence` remains readable only by an account whose `/admins/{uid}` value is exactly `true`.
+- The APK sends a numeric timestamp estimated from Firebase's HTTP `Date` header.
+- Publish the bundled rules to the `skinml-8871f` Realtime Database. Admin statistics still count only active, non-expired license records.
