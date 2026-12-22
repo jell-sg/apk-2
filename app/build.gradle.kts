@@ -17,8 +17,8 @@ android {
         applicationId = "com.zipbuddy.extractor"
         minSdk = 26
         targetSdk = 36
-        versionCode = 16
-        versionName = "2.1.1"
+        versionCode = 17
+        versionName = "2.1.2"
     }
 }
 

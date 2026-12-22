@@ -1,4 +1,4 @@
-# Ryuza Official Script v2.1.1 — Auto Download ZIP Scanner
+# Ryuza Official Script v2.1.2 — Kotlin Compile Fix
 
 Aplikasi Android untuk memindai dan mengekstrak folder asset dari ZIP ke lokasi Mobile Legends melalui Shizuku.
 
@@ -98,3 +98,10 @@ Akses folder menggunakan Storage Access Framework (izin satu kali); aplikasi tid
 ## Auto Scan ZIP in Downloads (v2.1.1)
 
 Android membatasi akses aplikasi ke folder Download milik pengguna. Pada pemakaian pertama, buka tab **Simpan Skin**, tekan **Izinkan Akses Folder Download**, lalu pilih folder `Download` di pemilih folder Android. Izin baca tree disimpan secara persisten. Setelah itu daftar ZIP dipindai otomatis saat tab Simpan Skin dibuka, termasuk subfolder hingga 4 tingkat. Tekan **Pilih ZIP Ini** untuk memasukkan file ke form Simpan Skin. Gunakan **Scan Ulang** setelah mengunduh arsip baru, atau **Pilih Manual** untuk file di lokasi lain. Aplikasi tidak meminta akses seluruh penyimpanan.
+
+
+## v2.1.2 — Bottom navigation Kotlin compile fix
+
+- Corrected the `HorizontalScrollView` fill-viewport property to `isFillViewport`.
+- Replaced the invalid `HorizontalScrollView.LayoutParams` reference with `FrameLayout.LayoutParams` for its child container.
+- Kept the seven-item horizontally scrollable bottom navigation and all v2.1.1 ZIP scanner functionality.

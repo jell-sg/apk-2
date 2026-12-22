@@ -1890,7 +1890,7 @@ class MainActivity : Activity() {
         val scroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
-            fillViewport = false
+            isFillViewport = false
             background = GradientDrawable().apply {
                 setColor(Color.rgb(17, 22, 42))
                 setCornerRadii(floatArrayOf(dp(18).toFloat(), dp(18).toFloat(), dp(18).toFloat(), dp(18).toFloat(), 0f, 0f, 0f, 0f))
@@ -1921,7 +1921,7 @@ class MainActivity : Activity() {
             bar.addView(item, LinearLayout.LayoutParams(dp(57), -2))
             navItems.add(item)
         }
-        scroll.addView(bar, HorizontalScrollView.LayoutParams(-2, -2))
+        scroll.addView(bar, FrameLayout.LayoutParams(-2, -2))
         return scroll
     }
 
