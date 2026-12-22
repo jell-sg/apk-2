@@ -42,14 +42,12 @@ import android.view.HapticFeedbackConstants
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
 import android.widget.*
-import androidx.documentfile.provider.DocumentFile
 import android.text.Editable
 import android.text.TextWatcher
 import org.json.JSONArray
 import org.json.JSONObject
 import rikka.shizuku.Shizuku
 import java.io.File
-import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.KeyStore
@@ -59,8 +57,6 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import java.text.DateFormat
 import java.util.Date
-import java.util.UUID
-import java.util.zip.ZipFile
 import java.util.Locale
 import java.util.concurrent.Executors
 
@@ -70,10 +66,7 @@ class MainActivity : Activity() {
         val id: String,
         val title: String,
         val image: String,
-        val options: List<CatalogOption>,
-        val localZipPath: String? = null,
-        val categoryOverride: String? = null,
-        val archiveBytes: Long = 0L
+        val options: List<CatalogOption>
     )
 
     private val catalogSkins: List<CatalogSkin> by lazy { loadCatalogData() }
@@ -87,29 +80,19 @@ class MainActivity : Activity() {
     private var catalogSearchText = ""
     private var catalogCategory = "Semua kategori"
     private var catalogViewMode = "Semua skin"
-    private var saveSkinListContainer: LinearLayout? = null
-    private var saveSkinZipInfoText: TextView? = null
     private var downloadZipListContainer: LinearLayout? = null
     private var downloadScanStatusText: TextView? = null
     private var downloadAccessButton: Button? = null
-    private var selectedDownloadZipPath: String? = null
     @Volatile private var downloadScanInProgress = false
     private var scannerDownloadZipPath: String? = null
     private data class DownloadZipItem(val path: String, val name: String, val size: Long, val modified: Long, val parent: String)
-    private var selectedSaveSkinUri: Uri? = null
-    private var selectedSaveSkinPath: String? = null
-    private var saveSkinButton: Button? = null
-    private lateinit var saveSkinNameInput: EditText
-    private lateinit var saveSkinImageInput: EditText
-    private lateinit var saveSkinCategorySpinner: Spinner
     private var navigationScroll: HorizontalScrollView? = null
     private var catalogVisibleLimit = 24
     private val catalogFavorites = linkedSetOf<String>()
     private val catalogHistory = mutableListOf<String>()
     private var catalogLoadedState = false
-    private val catalogCategories = listOf("Semua kategori", "Collector", "Starlight", "Luckybox", "Legend", "Epic", "Kolaborasi", "Lainnya", "Skin tersimpan")
+    private val catalogCategories = listOf("Semua kategori", "Collector", "Starlight", "Luckybox", "Legend", "Epic", "Kolaborasi", "Lainnya")
     private val pickZip = 10
-    private val pickSaveSkinZip = 11
     private val downloadDirectoryPath = "/storage/emulated/0/Download"
     private val permissionRequest = 200
     private val notificationRequest = 301
@@ -142,6 +125,7 @@ class MainActivity : Activity() {
     private var pendingScan = false
     private var pendingPreview = false
     private var pendingDownloadScan = false
+    private var pendingDownloadInstallAfterScan = false
     private var pendingExtraction = false
     private var pendingExtractionOverwrite = false
     private var permissionRequestInFlight = false
@@ -725,7 +709,6 @@ class MainActivity : Activity() {
         renderHistory()
         renderErrors()
         renderCatalogList()
-        renderSavedSkinList()
         mainHandler.postDelayed({ if (!isFinishing && licenseVerified) checkShizuku() }, 450L)
         showSupportDialog()
     }
@@ -745,7 +728,7 @@ class MainActivity : Activity() {
         val pages = listOf(
             createHomePage(),
             createCatalogPage(),
-            createSaveSkinPage(),
+            createDownloadPage(),
             createScannerPage(),
             createHistoryPage(),
             createCommunityToolsPage(),
@@ -894,7 +877,7 @@ class MainActivity : Activity() {
         val quickCard = card()
         quickCard.addView(sectionTitle("QUICK ACCESS"))
         quickCard.addView(makeSecondaryButton("▣   BUKA KATALOG SKIN") { selectPage(1) }, params(top = 10))
-        quickCard.addView(makeSecondaryButton("＋   SIMPAN SKIN DARI ZIP") { selectPage(2) }, params(top = 8))
+        quickCard.addView(makeSecondaryButton("↓   SCAN ZIP DOWNLOAD") { selectPage(2) }, params(top = 8))
         quickCard.addView(makeSecondaryButton("◷   LIHAT RIWAYAT EKSTRAK") { selectPage(4) }, params(top = 8))
         quickCard.addView(makeSecondaryButton("✦   COMMUNITY & APK TOOLS") { selectPage(5) }, params(top = 8))
         quickCard.addView(makeSecondaryButton("⚙   PENGATURAN APLIKASI") { selectPage(6) }, params(top = 8))
@@ -983,9 +966,8 @@ class MainActivity : Activity() {
         scanButton = primaryButton("PILIH ZIP & MULAI SCAN") { chooseZip() }
         chooseCard.addView(scanButton, params())
         chooseCard.addView(makeSecondaryButton("CEK / HUBUNGKAN SHIZUKU") { checkShizuku() }, params(top = 8))
-        chooseCard.addView(makeSecondaryButton("SCAN ZIP DI FOLDER DOWNLOAD") {
+        chooseCard.addView(makeSecondaryButton("BUKA DAFTAR ZIP DOWNLOAD") {
             selectPage(2)
-            scanDownloadZipFiles()
         }, params(top = 8))
         content.addView(chooseCard, params(top = 17))
 
@@ -1031,8 +1013,7 @@ class MainActivity : Activity() {
 
     private fun createCatalogPage(): View {
         val content = pageContent()
-        addPageHeader(content, "RYUZA OFFICIAL LIBRARY", "Katalog Skin", "Temukan skin, pilih replace, simpan ZIP pribadi, dan kelola semuanya langsung di aplikasi.")
-        content.addView(primaryButton("＋  SIMPAN SKIN DARI FILE ZIP") { selectPage(2) }, params(top = 14))
+        addPageHeader(content, "RYUZA OFFICIAL LIBRARY", "Katalog Skin", "Temukan skin dan pilih link replace yang sesuai langsung dari katalog Ryuza Official.")
 
         val searchCard = card()
         val searchInput = EditText(this).apply {
@@ -1066,7 +1047,7 @@ class MainActivity : Activity() {
                 renderCatalogList()
             }
         }
-        val viewModes = listOf("Semua skin", "★ Favorit", "◷ Riwayat dilihat", "▣ Skin tersimpan")
+        val viewModes = listOf("Semua skin", "★ Favorit", "◷ Riwayat dilihat")
         val viewSpinner = Spinner(this)
         viewSpinner.adapter = spinnerAdapter(viewModes)
         viewSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
@@ -1095,77 +1076,32 @@ class MainActivity : Activity() {
         return pageScroll(content)
     }
 
-    private fun createSaveSkinPage(): View {
+    private fun createDownloadPage(): View {
         val content = pageContent()
-        addPageHeader(content, "PERSONAL SKIN LIBRARY", "Simpan Skin", "Pindai ZIP dari folder Download, pilih file, beri nama, lalu simpan ke katalog pribadimu.")
+        addPageHeader(content, "DOWNLOAD ZIP SCANNER", "ZIP Download", "Semua file ZIP dari folder Download dan subfolder muncul di sini. Tekan Pasang Script untuk memasang asset langsung ke Mobile Legends.")
+
+        val scanCard = card()
+        scanCard.addView(sectionTitle("AUTO ZIP DETECTOR"))
+        downloadScanStatusText = label("Menunggu pemindaian folder Download…", 11f, Color.rgb(164, 180, 211), false).apply {
+            setPadding(0, dp(9), 0, dp(10))
+        }
+        scanCard.addView(downloadScanStatusText)
+        downloadAccessButton = primaryButton("SCAN ULANG FOLDER DOWNLOAD") { scanDownloadZipFiles() }
+        scanCard.addView(downloadAccessButton, params())
+        downloadZipListContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scanCard.addView(downloadZipListContainer, params(top = 10))
+        content.addView(scanCard, params(top = 15))
 
         val infoCard = card()
-        infoCard.addView(sectionTitle("LOCAL ZIP STORAGE"))
-        infoCard.addView(label("File ZIP disimpan di penyimpanan privat aplikasi. Skin yang tersimpan akan muncul di Katalog dan bisa dipilih lagi untuk dipindai serta diekstrak.", 11f, Color.rgb(174, 187, 214), false).apply { setPadding(0, dp(8), 0, dp(3)) })
-        infoCard.addView(label("File tidak diunggah ke Firebase dan tidak dibagikan ke server.", 10f, Color.rgb(130, 211, 185), true).apply { setPadding(0, dp(6), 0, 0) })
-        content.addView(infoCard, params(top = 15))
-
-        val form = card()
-        form.addView(sectionTitle("01  •  DETAIL SKIN"))
-        saveSkinNameInput = EditText(this).apply {
-            hint = "Nama skin / hero, contoh: Brody STUN"
-            setSingleLine(true); textSize = 13f; setTextColor(Color.WHITE); setHintTextColor(Color.rgb(139, 153, 183))
-            background = rounded(Color.rgb(13, 22, 40), 13).apply { setStroke(dp(1), Color.rgb(55, 71, 102)) }
-            setPadding(dp(13), dp(12), dp(13), dp(12))
-        }
-        form.addView(saveSkinNameInput, params(top = 10))
-        saveSkinCategorySpinner = Spinner(this).apply {
-            adapter = spinnerAdapter(listOf("Lainnya", "Collector", "Starlight", "Luckybox", "Legend", "Epic", "Kolaborasi"))
-        }
-        form.addView(saveSkinCategorySpinner, params(top = 9))
-        saveSkinImageInput = EditText(this).apply {
-            hint = "Link gambar cover (opsional)"
-            setSingleLine(true); textSize = 12f; setTextColor(Color.WHITE); setHintTextColor(Color.rgb(139, 153, 183))
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
-            background = rounded(Color.rgb(13, 22, 40), 13).apply { setStroke(dp(1), Color.rgb(55, 71, 102)) }
-            setPadding(dp(13), dp(12), dp(13), dp(12))
-        }
-        form.addView(saveSkinImageInput, params(top = 9))
-        form.addView(sectionTitle("02  •  PILIH FILE ZIP").apply { setPadding(0, dp(15), 0, dp(5)) })
-        saveSkinZipInfoText = label("Belum ada file ZIP dipilih.", 11f, Color.rgb(164, 177, 207), false).apply { setPadding(0, dp(4), 0, dp(10)) }
-        form.addView(saveSkinZipInfoText)
-
-        val downloadScanCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            background = rounded(Color.rgb(16, 27, 47), 14).apply { setStroke(dp(1), Color.rgb(58, 76, 111)) }
-        }
-        downloadScanCard.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(sectionTitle("ZIP DI FOLDER DOWNLOAD"), LinearLayout.LayoutParams(0, -2, 1f))
-            addView(label("AUTO SCAN", 8f, Color.rgb(169, 145, 255), true))
+        infoCard.addView(sectionTitle("CARA PASANG SCRIPT"))
+        infoCard.addView(label(
+            "1. Letakkan file ZIP di folder Download.\n2. Tekan Scan Ulang jika ZIP belum muncul.\n3. Tekan PASANG SCRIPT pada ZIP yang dipilih.\n4. Aplikasi akan memvalidasi ZIP dan memulai pemasangan otomatis. Jika ada file lama yang bentrok, pilih lewati atau timpa terlebih dahulu.",
+            11f, Color.rgb(174, 187, 214), false
+        ).apply { setPadding(0, dp(9), 0, 0); setLineSpacing(dp(3).toFloat(), 1f) })
+        infoCard.addView(label("Folder tujuan: $destination", 9f, Color.rgb(169, 145, 255), true).apply {
+            setPadding(0, dp(11), 0, 0)
         })
-        downloadScanStatusText = label("Menyiapkan pemindai ZIP Download melalui Shizuku…", 10f, Color.rgb(164, 180, 211), false).apply { setPadding(0, dp(7), 0, dp(8)) }
-        downloadScanCard.addView(downloadScanStatusText)
-        downloadAccessButton = makeSecondaryButton("HUBUNGKAN & SCAN DOWNLOAD") { scanDownloadZipFiles() }
-        downloadScanCard.addView(downloadAccessButton, params())
-        val downloadActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        downloadActions.addView(catalogMiniButton("SCAN ULANG", false) { scanDownloadZipFiles() }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(4); topMargin = dp(7) })
-        downloadActions.addView(catalogMiniButton("PILIH MANUAL", false) { chooseSaveSkinZip() }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginStart = dp(4); topMargin = dp(7) })
-        downloadScanCard.addView(downloadActions)
-        downloadZipListContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        downloadScanCard.addView(downloadZipListContainer, params(top = 8))
-        form.addView(downloadScanCard, params(top = 8))
-
-        saveSkinButton = primaryButton("SIMPAN SKIN KE KATALOG") { saveSelectedSkinZip() }.apply { isEnabled = false; alpha = 0.55f }
-        form.addView(saveSkinButton, params(top = 10))
-        content.addView(form, params(top = 12))
-
-        val savedCard = card()
-        val savedHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        savedHeader.addView(sectionTitle("03  •  SKIN TERSIMPAN"), LinearLayout.LayoutParams(0, -2, 1f))
-        savedHeader.addView(smallAction("REFRESH") { renderSavedSkinList() })
-        savedCard.addView(savedHeader)
-        saveSkinListContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        savedCard.addView(saveSkinListContainer, params(top = 8))
-        content.addView(savedCard, params(top = 12))
-        content.addView(label("Tips: gunakan nama yang mudah dicari. Cover boleh dikosongkan; aplikasi akan memakai logo Ryuza sebagai gambar bawaan.", 9f, Color.rgb(119, 134, 165), false).apply { setPadding(0, dp(13), 0, 0) }, params(top = 5))
+        content.addView(infoCard, params(top = 12))
         return pageScroll(content)
     }
 
@@ -1226,48 +1162,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun savedSkinDirectory(): File = File(filesDir, "saved_skins").apply {
-        if (!exists()) mkdirs()
-    }
-
-    private fun loadSavedSkinRecords(): MutableList<JSONObject> {
-        val result = mutableListOf<JSONObject>()
-        return try {
-            val array = JSONArray(prefs.getString("saved_skins_v1", "[]"))
-            val root = savedSkinDirectory().canonicalFile
-            for (i in 0 until array.length()) {
-                val item = array.optJSONObject(i) ?: continue
-                val fileName = item.optString("fileName")
-                if (fileName.isBlank() || fileName.contains("/") || fileName.contains("\\")) continue
-                val zip = File(root, fileName).canonicalFile
-                if (!zip.path.startsWith(root.path + File.separator) || !zip.isFile || zip.length() <= 0L) continue
-                result.add(item)
-            }
-            result
-        } catch (_: Exception) { result }
-    }
-
-    private fun saveSavedSkinRecords(records: List<JSONObject>) {
-        prefs.edit().putString("saved_skins_v1", JSONArray(records).toString()).apply()
-    }
-
-    private fun allCatalogSkins(): List<CatalogSkin> {
-        val personal = loadSavedSkinRecords().mapNotNull { item ->
-            try {
-                val file = File(savedSkinDirectory(), item.getString("fileName"))
-                CatalogSkin(
-                    id = item.getString("id"),
-                    title = item.optString("title", "Skin tersimpan"),
-                    image = item.optString("image", ""),
-                    options = emptyList(),
-                    localZipPath = file.absolutePath,
-                    categoryOverride = item.optString("category", "Lainnya"),
-                    archiveBytes = item.optLong("archiveBytes", file.length())
-                )
-            } catch (_: Exception) { null }
-        }
-        return catalogSkins + personal
-    }
+    private fun allCatalogSkins(): List<CatalogSkin> = catalogSkins
 
     /**
      * Scan public Download directly through the Shizuku UserService (shell identity).
@@ -1282,7 +1177,7 @@ class MainActivity : Activity() {
             downloadAccessButton?.visibility = View.VISIBLE
             downloadAccessButton?.text = "HUBUNGKAN SHIZUKU & SCAN"
             list.removeAllViews()
-            list.addView(label("Pemindaian otomatis membutuhkan layanan Shizuku aktif.", 10f, Color.rgb(145, 160, 190), false).apply { setPadding(0, dp(5), 0, dp(4)) })
+            list.addView(label("Pemindaian ZIP membutuhkan layanan Shizuku aktif.", 10f, Color.rgb(145, 160, 190), false).apply { setPadding(0, dp(5), 0, dp(4)) })
             checkShizuku()
             return
         }
@@ -1331,7 +1226,7 @@ class MainActivity : Activity() {
                 }
                 downloadScanStatusText?.text = "${found.size} file ZIP ditemukan • $downloadDirectoryPath • hingga 5 tingkat subfolder"
                 if (found.isEmpty()) {
-                    list.addView(label("Tidak ada file .zip ditemukan. Simpan ZIP ke Download lalu tekan SCAN ULANG.", 10f, Color.rgb(153, 166, 196), false).apply { setPadding(0, dp(6), 0, dp(4)) })
+                    list.addView(label("Tidak ada file .zip ditemukan. Letakkan ZIP di Download lalu tekan SCAN ULANG.", 10f, Color.rgb(153, 166, 196), false).apply { setPadding(0, dp(6), 0, dp(4)) })
                     runPendingShizukuActions()
                     return@runOnUiThread
                 }
@@ -1348,15 +1243,9 @@ class MainActivity : Activity() {
                         if (item.modified > 0L) append(" • ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(item.modified))}")
                     }
                     row.addView(label(detail, 9f, Color.rgb(151, 169, 201), false).apply { setPadding(0, dp(4), 0, dp(7)) })
-                    val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                    actions.addView(catalogMiniButton(
-                        if (selectedDownloadZipPath == item.path) "✓ SIMPAN DIPILIH" else "PILIH UNTUK SIMPAN",
-                        selectedDownloadZipPath == item.path
-                    ) { selectDownloadZip(item) }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(4) })
-                    actions.addView(catalogMiniButton("SCAN & EKSTRAK", false) {
-                        openDownloadZipInScanner(item)
-                    }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginStart = dp(4) })
-                    row.addView(actions)
+                    row.addView(primaryButton("PASANG SCRIPT  →") {
+                        installDownloadZip(item)
+                    }, params(top = 4))
                     list.addView(row, params(top = 7))
                 }
                 val truncated = found.size >= 500
@@ -1366,26 +1255,19 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun selectDownloadZip(item: DownloadZipItem) {
-        selectedDownloadZipPath = item.path
-        selectedSaveSkinPath = item.path
-        selectedSaveSkinUri = null
-        val displaySize = if (item.size > 0L) " • ${formatBytes(item.size)}" else ""
-        saveSkinZipInfoText?.text = "ZIP dipilih dari Download: ${item.name}$displaySize"
-        if (saveSkinNameInput.text.isNullOrBlank()) {
-            saveSkinNameInput.setText(item.name.removeSuffix(".zip").removeSuffix(".ZIP"))
-            saveSkinNameInput.setSelection(saveSkinNameInput.text?.length ?: 0)
+    private var autoInstallFromDownload = false
+
+    private fun installDownloadZip(item: DownloadZipItem) {
+        if (isExtracting || previewInProgress || pendingDownloadInstallAfterScan) {
+            Toast.makeText(this, "Proses pemasangan lain masih berjalan.", Toast.LENGTH_SHORT).show()
+            return
         }
-        saveSkinButton?.isEnabled = true
-        saveSkinButton?.alpha = 1f
-        scanDownloadZipFiles()
-        Toast.makeText(this, "${item.name} dipilih. Isi detail skin lalu simpan.", Toast.LENGTH_SHORT).show()
+        openDownloadZipInScanner(item, autoInstall = true)
+        Toast.makeText(this, "Memeriksa ${item.name} untuk pemasangan…", Toast.LENGTH_SHORT).show()
     }
 
-    private fun openDownloadZipInScanner(item: DownloadZipItem) {
+    private fun openDownloadZipInScanner(item: DownloadZipItem, autoInstall: Boolean = false) {
         scannerDownloadZipPath = item.path
-        selectedSaveSkinPath = item.path
-        selectedDownloadZipPath = item.path
         zipUri = Uri.fromFile(File(item.path))
         zipName = item.name
         zipNameText.text = zipName
@@ -1394,220 +1276,10 @@ class MainActivity : Activity() {
         folderSummary.text = "ZIP Download dipilih • pemindaian otomatis dimulai…"
         validatorText.text = "Menunggu hasil validasi…"
         extractButton.isEnabled = false
+        pendingDownloadInstallAfterScan = autoInstall
+        autoInstallFromDownload = autoInstall
         selectPage(3)
         if (extractService != null) scanZip() else { pendingScan = true; checkShizuku() }
-    }
-
-
-    private fun chooseSaveSkinZip() {
-        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "*/*"
-            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed"))
-        }, pickSaveSkinZip)
-    }
-
-    private fun saveSelectedSkinZip() {
-        val source = selectedSaveSkinUri
-        val sourcePath = selectedSaveSkinPath
-        if (source == null && sourcePath.isNullOrBlank()) {
-            Toast.makeText(this, "Pilih file ZIP terlebih dahulu.", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val title = saveSkinNameInput.text?.toString().orEmpty().trim()
-        if (title.length < 2) {
-            saveSkinNameInput.error = "Masukkan nama skin minimal 2 karakter"
-            saveSkinNameInput.requestFocus()
-            return
-        }
-        val imageUrl = saveSkinImageInput.text?.toString().orEmpty().trim()
-        if (imageUrl.isNotBlank()) {
-            val parsed = Uri.parse(imageUrl)
-            if (parsed.scheme !in listOf("http", "https") || parsed.host.isNullOrBlank()) {
-                saveSkinImageInput.error = "Link gambar harus berupa URL HTTP atau HTTPS"
-                saveSkinImageInput.requestFocus()
-                return
-            }
-        }
-        val category = saveSkinCategorySpinner.selectedItem?.toString() ?: "Lainnya"
-        saveSkinButton?.isEnabled = false
-        saveSkinButton?.text = "MEMERIKSA & MENYIMPAN…"
-        saveSkinButton?.alpha = 0.65f
-        saveSkinZipInfoText?.text = "Sedang menyalin ZIP ke penyimpanan privat aplikasi…"
-
-        Thread {
-            var tempFile: File? = null
-            try {
-                val id = "saved-${UUID.randomUUID().toString().replace("-", "").take(16)}"
-                val directory = savedSkinDirectory()
-                val temp = File(directory, "$id.tmp")
-                tempFile = temp
-                val finalFile = File(directory, "$id.zip")
-                var copied = 0L
-                val sourceStream = if (!sourcePath.isNullOrBlank()) {
-                    val remote = extractService ?: throw IllegalStateException("Layanan Shizuku belum tersambung untuk membaca ZIP Download")
-                    ParcelFileDescriptor.AutoCloseInputStream(remote.openDownloadZip(sourcePath))
-                } else {
-                    contentResolver.openInputStream(source!!) ?: throw IllegalStateException("File ZIP tidak dapat dibaca")
-                }
-                sourceStream.use { input ->
-                    FileOutputStream(temp).use { output ->
-                        val buffer = ByteArray(64 * 1024)
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read < 0) break
-                            if (read == 0) continue
-                            copied += read
-                            if (copied > 2L * 1024L * 1024L * 1024L) throw IllegalStateException("Ukuran ZIP melebihi batas 2 GB")
-                            output.write(buffer, 0, read)
-                        }
-                        output.fd.sync()
-                    }
-                }
-                if (copied <= 0L) throw IllegalStateException("File ZIP kosong")
-
-                var entryCount = 0
-                val detected = linkedSetOf<String>()
-                ZipFile(temp).use { zip ->
-                    val entries = zip.entries()
-                    while (entries.hasMoreElements()) {
-                        val entry = entries.nextElement()
-                        entryCount++
-                        if (entryCount > 100_000) throw IllegalStateException("ZIP berisi lebih dari 100.000 item")
-                        val parts = entry.name.replace('\\', '/').split('/').filter { it.isNotBlank() }
-                        val folderParts = if (entry.isDirectory) parts else parts.dropLast(1)
-                        folderParts.forEach { part ->
-                            val normalized = part.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
-                            when {
-                                normalized == "art" -> detected.add("Art")
-                                normalized == "audio" -> detected.add("Audio")
-                                normalized == "ui" -> detected.add("UI")
-                                normalized.contains("artuiaudioastcinpack") || normalized.contains("artuiaudio") -> detected.add("PACK")
-                            }
-                        }
-                    }
-                }
-                if (entryCount == 0) throw IllegalStateException("Arsip ZIP tidak memiliki item")
-                if (!temp.renameTo(finalFile)) throw IllegalStateException("Tidak dapat menyimpan file ZIP ke penyimpanan aplikasi")
-
-                val record = JSONObject()
-                    .put("id", id)
-                    .put("title", title)
-                    .put("category", category)
-                    .put("image", imageUrl)
-                    .put("fileName", finalFile.name)
-                    .put("archiveBytes", copied)
-                    .put("entryCount", entryCount)
-                    .put("detectedFolders", JSONArray(detected.toList()))
-                    .put("savedAt", System.currentTimeMillis())
-                runOnUiThread {
-                    val records = loadSavedSkinRecords()
-                    records.add(0, record)
-                    saveSavedSkinRecords(records)
-                    selectedSaveSkinUri = null
-                    selectedSaveSkinPath = null
-                    selectedDownloadZipPath = null
-                    saveSkinNameInput.setText("")
-                    saveSkinImageInput.setText("")
-                    saveSkinZipInfoText?.text = "Berhasil disimpan: ${finalFile.name} • ${formatBytes(copied)}"
-                    saveSkinButton?.text = "SIMPAN SKIN KE KATALOG"
-                    saveSkinButton?.isEnabled = false
-                    saveSkinButton?.alpha = 0.55f
-                    renderSavedSkinList()
-                    renderCatalogList()
-                    Toast.makeText(this, "${title} berhasil disimpan ke katalog pribadi.", Toast.LENGTH_LONG).show()
-                }
-            } catch (error: Exception) {
-                try { tempFile?.delete() } catch (_: Exception) { }
-                val message = error.message ?: "Gagal menyimpan ZIP"
-                runOnUiThread {
-                    saveSkinZipInfoText?.text = "Gagal menyimpan: $message"
-                    saveSkinButton?.text = "SIMPAN SKIN KE KATALOG"
-                    saveSkinButton?.isEnabled = selectedSaveSkinUri != null || !selectedSaveSkinPath.isNullOrBlank()
-                    saveSkinButton?.alpha = if (saveSkinButton?.isEnabled == true) 1f else 0.55f
-                    addError("Simpan skin ZIP", message)
-                    Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-                }
-            }
-        }.start()
-    }
-
-    private fun renderSavedSkinList() {
-        val container = saveSkinListContainer ?: return
-        container.removeAllViews()
-        val records = loadSavedSkinRecords()
-        if (records.isEmpty()) {
-            container.addView(label("Belum ada skin pribadi. Pilih ZIP di atas untuk mulai menyimpan.", 11f, Color.rgb(153, 166, 196), false).apply { setPadding(0, dp(10), 0, dp(4)) })
-            return
-        }
-        records.forEach { item ->
-            val id = item.optString("id")
-            val title = item.optString("title", "Skin tersimpan")
-            val size = item.optLong("archiveBytes")
-            val entries = item.optInt("entryCount")
-            val detected = item.optJSONArray("detectedFolders")
-            val detectedText = if (detected != null && detected.length() > 0) {
-                (0 until detected.length()).joinToString(" • ") { detected.optString(it) }
-            } else "Folder asset belum terdeteksi; tetap tersimpan untuk diperiksa di Scanner"
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(12), dp(12), dp(12), dp(12))
-                background = rounded(Color.rgb(17, 26, 45), 14).apply { setStroke(dp(1), Color.rgb(47, 60, 88)) }
-            }
-            row.addView(label(title, 13f, Color.WHITE, true))
-            row.addView(label("${formatBytes(size)} • $entries item ZIP", 10f, Color.rgb(163, 178, 207), false).apply { setPadding(0, dp(4), 0, dp(3)) })
-            row.addView(label(detectedText, 9f, Color.rgb(137, 190, 174), false))
-            val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            actions.addView(catalogMiniButton("SCAN & EKSTRAK", false) { openSavedSkinInScanner(id) }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(4); topMargin = dp(9) })
-            actions.addView(catalogMiniButton("HAPUS", false) { confirmDeleteSavedSkin(id, title) }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginStart = dp(4); topMargin = dp(9) })
-            row.addView(actions)
-            container.addView(row, params(top = 8))
-        }
-    }
-
-    private fun openSavedSkinInScanner(id: String) {
-        val record = loadSavedSkinRecords().firstOrNull { it.optString("id") == id }
-        if (record == null) {
-            Toast.makeText(this, "Skin tersimpan tidak ditemukan.", Toast.LENGTH_SHORT).show()
-            renderSavedSkinList(); renderCatalogList(); return
-        }
-        val file = File(savedSkinDirectory(), record.optString("fileName"))
-        if (!file.isFile || file.length() <= 0L) {
-            Toast.makeText(this, "File ZIP tersimpan tidak tersedia.", Toast.LENGTH_LONG).show()
-            return
-        }
-        rememberCatalogSkin(id)
-        scannerDownloadZipPath = null
-        zipUri = Uri.fromFile(file)
-        zipName = file.name
-        zipNameText.text = "${record.optString("title")} • ${file.name}"
-        selectedFolders.clear()
-        folderContainer.removeAllViews()
-        folderSummary.text = "ZIP tersimpan dipilih • pemindaian otomatis dimulai…"
-        validatorText.text = "Menunggu hasil validasi…"
-        extractButton.isEnabled = false
-        selectPage(3)
-        if (extractService != null) scanZip() else { pendingScan = true; checkShizuku() }
-    }
-
-    private fun confirmDeleteSavedSkin(id: String, title: String) {
-        AlertDialog.Builder(this)
-            .setTitle("Hapus skin tersimpan?")
-            .setMessage("$title dan file ZIP lokalnya akan dihapus dari aplikasi. Tindakan ini tidak dapat dibatalkan.")
-            .setNegativeButton("BATAL", null)
-            .setPositiveButton("HAPUS") { _, _ ->
-                val records = loadSavedSkinRecords()
-                val target = records.firstOrNull { it.optString("id") == id }
-                target?.let { File(savedSkinDirectory(), it.optString("fileName")).delete() }
-                saveSavedSkinRecords(records.filterNot { it.optString("id") == id })
-                catalogFavorites.remove(id)
-                catalogHistory.remove(id)
-                saveCatalogLocalState()
-                renderSavedSkinList()
-                renderCatalogList()
-                Toast.makeText(this, "Skin berhasil dihapus.", Toast.LENGTH_SHORT).show()
-            }
-            .show()
     }
 
     private fun loadCatalogLocalState() {
@@ -1641,7 +1313,6 @@ class MainActivity : Activity() {
     }
 
     private fun catalogCategoryOf(skin: CatalogSkin): String {
-        if (skin.localZipPath != null) return skin.categoryOverride ?: "Skin tersimpan"
         val title = skin.title.lowercase(Locale.ROOT)
         return when {
             "collector" in title -> "Collector"
@@ -1662,17 +1333,14 @@ class MainActivity : Activity() {
         val allSkins = allCatalogSkins()
         val filtered = allSkins.filter { skin ->
             (query.isBlank() || skin.title.lowercase(Locale.ROOT).contains(query)) &&
-                (catalogCategory == "Semua kategori" || catalogCategoryOf(skin) == catalogCategory ||
-                    (catalogCategory == "Skin tersimpan" && skin.localZipPath != null)) &&
+                (catalogCategory == "Semua kategori" || catalogCategoryOf(skin) == catalogCategory) &&
                 when (catalogViewMode) {
                     "★ Favorit" -> catalogFavorites.contains(skin.id)
                     "◷ Riwayat dilihat" -> catalogHistory.contains(skin.id)
-                    "▣ Skin tersimpan" -> skin.localZipPath != null
                     else -> true
                 }
         }
-        val savedCount = allSkins.count { it.localZipPath != null }
-        catalogCountText?.text = "${filtered.size} ditampilkan dari ${allSkins.size} skin • $savedCount ZIP pribadi • ${catalogFavorites.size} favorit"
+        catalogCountText?.text = "${filtered.size} ditampilkan dari ${allSkins.size} skin • ${catalogFavorites.size} favorit"
         val shown = filtered.take(catalogVisibleLimit)
         if (shown.isEmpty()) {
             container.addView(card().apply {
@@ -1687,7 +1355,6 @@ class MainActivity : Activity() {
     }
 
     private fun createCatalogSkinCard(skin: CatalogSkin): View {
-        val isSavedZip = skin.localZipPath != null
         val outer = card().apply { setPadding(dp(13), dp(13), dp(13), dp(13)) }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP }
         val poster = ImageView(this).apply {
@@ -1702,24 +1369,16 @@ class MainActivity : Activity() {
         top.addView(poster, LinearLayout.LayoutParams(dp(112), dp(136)))
         loadCatalogImage(skin.image, poster)
         val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(2), 0, 0) }
-        info.addView(pill(if (isSavedZip) "ZIP PRIBADI" else catalogCategoryOf(skin).uppercase(Locale.ROOT),
-            if (isSavedZip) Color.rgb(29, 61, 70) else Color.rgb(48, 39, 82),
-            if (isSavedZip) Color.rgb(137, 224, 208) else Color.rgb(190, 170, 255)))
+        info.addView(pill(catalogCategoryOf(skin).uppercase(Locale.ROOT), Color.rgb(48, 39, 82), Color.rgb(190, 170, 255)))
         info.addView(label(skin.title, 14f, Color.WHITE, true).apply { setPadding(0, dp(7), 0, dp(6)) })
-        var linkStatusPill: TextView? = null
-        if (isSavedZip) {
-            info.addView(label("File ZIP tersimpan di perangkat", 10f, Color.rgb(159, 174, 204), false))
-            info.addView(label(formatBytes(skin.archiveBytes), 11f, Color.rgb(141, 211, 188), true).apply { setPadding(0, dp(7), 0, 0) })
-        } else {
-            info.addView(label("${skin.options.size} pilihan replace", 10f, Color.rgb(159, 174, 204), false))
-            val selected = selectedCatalogOption(skin)
-            linkStatusPill = pill(
-                if (selected.url.isNotBlank()) "LINK TERSEDIA" else "LINK KOSONG",
-                if (selected.url.isNotBlank()) Color.rgb(25, 65, 58) else Color.rgb(69, 48, 41),
-                if (selected.url.isNotBlank()) Color.rgb(126, 232, 194) else Color.rgb(255, 190, 139)
-            ).apply { setPadding(dp(8), dp(5), dp(8), dp(5)) }
-            info.addView(linkStatusPill, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(9) })
-        }
+        info.addView(label("${skin.options.size} pilihan replace", 10f, Color.rgb(159, 174, 204), false))
+        val selected = selectedCatalogOption(skin)
+        val linkStatusPill = pill(
+            if (selected.url.isNotBlank()) "LINK TERSEDIA" else "LINK KOSONG",
+            if (selected.url.isNotBlank()) Color.rgb(25, 65, 58) else Color.rgb(69, 48, 41),
+            if (selected.url.isNotBlank()) Color.rgb(126, 232, 194) else Color.rgb(255, 190, 139)
+        ).apply { setPadding(dp(8), dp(5), dp(8), dp(5)) }
+        info.addView(linkStatusPill, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(9) })
         top.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
         outer.addView(top)
 
@@ -1730,7 +1389,7 @@ class MainActivity : Activity() {
         }
         val shareButton = catalogMiniButton("↗ BAGIKAN") {
             val option = selectedCatalogOption(skin)
-            val detail = if (isSavedZip) "ZIP tersimpan secara lokal • ${skin.title}" else "${skin.title} — ${option.name}\n${option.url}"
+            val detail = "${skin.title} — ${option.name}\n${option.url}"
             val send = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_SUBJECT, "${skin.title} • Ryuza Official")
@@ -1740,12 +1399,6 @@ class MainActivity : Activity() {
         }
         toolRow.addView(favoriteButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(4) })
         toolRow.addView(shareButton, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginStart = dp(4); marginEnd = dp(4) })
-        if (isSavedZip) {
-            toolRow.addView(catalogMiniButton("HAPUS") { confirmDeleteSavedSkin(skin.id, skin.title) }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginStart = dp(4) })
-            outer.addView(toolRow, params(top = 12))
-            outer.addView(primaryButton("PILIH ZIP & SCAN  →") { openSavedSkinInScanner(skin.id) }, params(top = 11))
-            return outer
-        }
         val reportButton = catalogMiniButton("⚑ LAPOR") {
             val option = selectedCatalogOption(skin)
             val message = "Halo Admin Ryuza, saya ingin melaporkan link replace yang bermasalah.\n\nSkin: ${skin.title}\nReplace: ${option.name}\nLink: ${option.url.ifBlank { "-" }}\n\nMohon diperiksa. Terima kasih."
@@ -1756,9 +1409,7 @@ class MainActivity : Activity() {
 
         outer.addView(label("PILIH REPLACE", 9f, Color.rgb(164, 176, 204), true).apply { setPadding(0, dp(10), 0, dp(5)) })
         val spinner = Spinner(this)
-        val optionNames = skin.options.map { it.name }
-        spinner.adapter = spinnerAdapter(optionNames)
-        val selected = selectedCatalogOption(skin)
+        spinner.adapter = spinnerAdapter(skin.options.map { it.name })
         val selectedIndex = skin.options.indexOfFirst { it == selected }.coerceAtLeast(0)
         spinner.setSelection(selectedIndex)
         spinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
@@ -1766,9 +1417,9 @@ class MainActivity : Activity() {
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
                 prefs.edit().putInt("catalog_replace_${skin.id}", position).apply()
                 val available = skin.options.getOrNull(position)?.url?.isNotBlank() == true
-                linkStatusPill?.text = if (available) "LINK TERSEDIA" else "LINK KOSONG"
-                linkStatusPill?.setTextColor(if (available) Color.rgb(126, 232, 194) else Color.rgb(255, 190, 139))
-                linkStatusPill?.background = rounded(if (available) Color.rgb(25, 65, 58) else Color.rgb(69, 48, 41), 20)
+                linkStatusPill.text = if (available) "LINK TERSEDIA" else "LINK KOSONG"
+                linkStatusPill.setTextColor(if (available) Color.rgb(126, 232, 194) else Color.rgb(255, 190, 139))
+                linkStatusPill.background = rounded(if (available) Color.rgb(25, 65, 58) else Color.rgb(69, 48, 41), 20)
             }
         }
         outer.addView(spinner, params())
@@ -2015,7 +1666,7 @@ class MainActivity : Activity() {
             setPadding(dp(6), dp(6), dp(6), dp(7))
         }
         val items = listOf(
-            "⌂" to "HOME", "▣" to "KATALOG", "＋" to "SIMPAN", "⌕" to "SCAN",
+            "⌂" to "HOME", "▣" to "KATALOG", "↓" to "DOWNLOAD", "⌕" to "SCAN",
             "↶" to "HISTORY", "✦" to "MORE", "⚙" to "SETTING"
         )
         items.forEachIndexed { index, pair ->
@@ -2110,11 +1761,23 @@ class MainActivity : Activity() {
                     renderScan(result)
                     scanButton.isEnabled = true
                     setStatus("Scan selesai • ${result.optInt("totalFiles")} file asset ditemukan", true)
+                    if (pendingDownloadInstallAfterScan) {
+                        pendingDownloadInstallAfterScan = false
+                        if (selectedFolders.isNotEmpty()) {
+                            folderSummary.text = "ZIP Download tervalidasi • menyiapkan pemasangan otomatis…"
+                            previewAndConfirmExtraction()
+                        } else {
+                            autoInstallFromDownload = false
+                            Toast.makeText(this, "ZIP tidak berisi folder asset yang didukung.", Toast.LENGTH_LONG).show()
+                        }
+                    }
                     runPendingShizukuActions()
                 }
             } catch (e: Exception) {
                 val message = e.message ?: "Format ZIP tidak dikenali"
                 runOnUiThread {
+                    pendingDownloadInstallAfterScan = false
+                    autoInstallFromDownload = false
                     validatorText.text = "ZIP tidak valid / gagal dibaca: $message"
                     folderSummary.text = "Tidak ada folder yang bisa dipilih."
                     folderContainer.removeAllViews(); extractButton.isEnabled = false
@@ -2200,7 +1863,14 @@ class MainActivity : Activity() {
                     val requiredIfSkipping = result.optLong("requiredBytesIfSkipping", required)
                     val available = result.optLong("availableBytes")
                     storageStatusText.text = "Kebutuhan: ${formatBytes(required)}  •  Jika skip konflik: ${formatBytes(requiredIfSkipping)}  •  Tersedia: ${if (available > 0) formatBytes(available) else "tidak terdeteksi"}"
-                    showPreviewConfirmation(result)
+                    val conflicts = result.optInt("conflicts")
+                    if (autoInstallFromDownload && conflicts == 0) {
+                        autoInstallFromDownload = false
+                        checkSpaceAndExtract(result, overwriteExisting = false)
+                    } else {
+                        autoInstallFromDownload = false
+                        showPreviewConfirmation(result)
+                    }
                     runPendingShizukuActions()
                 }
             } catch (e: Exception) {
@@ -2208,6 +1878,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     previewInProgress = false
+                    autoInstallFromDownload = false
                     scanButton.isEnabled = true
                     setFolderChecksEnabled(true)
                     extractButton.isEnabled = selectedFolders.isNotEmpty() && !isExtracting
@@ -2685,18 +2356,7 @@ class MainActivity : Activity() {
     @Deprecated("Legacy result callback for broad Android compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == pickSaveSkinZip && resultCode == RESULT_OK && data?.data != null) {
-
-            selectedSaveSkinPath = null
-            selectedDownloadZipPath = null
-            selectedSaveSkinUri = data.data
-            try { contentResolver.takePersistableUriPermission(data.data!!, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
-            val name = queryDisplayName(data.data!!) ?: data.data!!.lastPathSegment ?: "File ZIP"
-            val size = queryFileSize(data.data!!)
-            saveSkinZipInfoText?.text = "ZIP dipilih: $name${if (size > 0L) " • ${formatBytes(size)}" else ""}"
-            saveSkinButton?.isEnabled = true
-            saveSkinButton?.alpha = 1f
-        } else if (requestCode == pickZip && resultCode == RESULT_OK && data?.data != null) {
+        if (requestCode == pickZip && resultCode == RESULT_OK && data?.data != null) {
             scannerDownloadZipPath = null
             zipUri = data.data
             try { contentResolver.takePersistableUriPermission(data.data!!, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
@@ -2730,14 +2390,6 @@ class MainActivity : Activity() {
             cursor = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             if (cursor != null && cursor.moveToFirst()) cursor.getString(0) else null
         } catch (_: Exception) { null } finally { cursor?.close() }
-    }
-
-    private fun queryFileSize(uri: Uri): Long {
-        var cursor: Cursor? = null
-        return try {
-            cursor = contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)
-            if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else -1L
-        } catch (_: Exception) { -1L } finally { cursor?.close() }
     }
 
     private fun runPendingShizukuActions() {

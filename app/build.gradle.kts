@@ -17,8 +17,8 @@ android {
         applicationId = "com.zipbuddy.extractor"
         minSdk = 26
         targetSdk = 36
-        versionCode = 20
-        versionName = "2.1.5"
+        versionCode = 21
+        versionName = "2.1.6"
     }
 }
 
@@ -29,5 +29,4 @@ kotlin {
 dependencies {
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
-    implementation("androidx.documentfile:documentfile:1.0.1")
 }
