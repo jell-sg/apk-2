@@ -50,18 +50,14 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
-      - name: Configure stable APK signing (required for official builds)
+      - name: Configure stable APK signing (single secret bundle)
         id: signing
         shell: bash
         env:
-          RYUZA_KEYSTORE_BASE64: ${{ secrets.RYUZA_KEYSTORE_BASE64 }}
-          RYUZA_KEYSTORE_PASSWORD: ${{ secrets.RYUZA_KEYSTORE_PASSWORD }}
-          RYUZA_KEY_ALIAS: ${{ secrets.RYUZA_KEY_ALIAS }}
-          RYUZA_KEY_PASSWORD: ${{ secrets.RYUZA_KEY_PASSWORD }}
+          RYUZA_SIGNING_BUNDLE: ${{ secrets.RYUZA_SIGNING_BUNDLE }}
         run: |
           # Pull requests may run an unsigned-for-release debug validation only.
-          # Every push, tag, release, or manual production build MUST use the
-          # same persistent keystore. Never silently publish a debug-signed APK.
+          # Every official build must use the one persistent signing bundle.
           if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
             echo "RYUZA_BUILD_MODE=debug" >> "$GITHUB_ENV"
             echo "### Pull-request validation only" >> "$GITHUB_STEP_SUMMARY"
@@ -69,26 +65,51 @@ jobs:
             exit 0
           fi
 
-          missing=()
-          [ -n "$RYUZA_KEYSTORE_BASE64" ] || missing+=(RYUZA_KEYSTORE_BASE64)
-          [ -n "$RYUZA_KEYSTORE_PASSWORD" ] || missing+=(RYUZA_KEYSTORE_PASSWORD)
-          [ -n "$RYUZA_KEY_ALIAS" ] || missing+=(RYUZA_KEY_ALIAS)
-          [ -n "$RYUZA_KEY_PASSWORD" ] || missing+=(RYUZA_KEY_PASSWORD)
-          if [ ${#missing[@]} -ne 0 ]; then
-            echo "::error::Stable APK signing is required. Missing GitHub Actions secrets: ${missing[*]}"
-            echo "### BUILD STOPPED: signing secrets incomplete" >> "$GITHUB_STEP_SUMMARY"
-            echo "Missing secrets: ${missing[*]}. No debug APK will be published. Add all four RYUZA_* repository secrets, then rerun the workflow." >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$RYUZA_SIGNING_BUNDLE" ]; then
+            echo "::error::Missing GitHub Actions secret: RYUZA_SIGNING_BUNDLE"
+            echo "### BUILD STOPPED: signing bundle missing" >> "$GITHUB_STEP_SUMMARY"
+            echo "Add the single repository secret RYUZA_SIGNING_BUNDLE using tools/Create-Ryuza-SigningBundle.ps1, then rerun the workflow." >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
 
-          printf '%s' "$RYUZA_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ryuza-release.jks"
-          test -s "$RUNNER_TEMP/ryuza-release.jks"
-          keytool -list -keystore "$RUNNER_TEMP/ryuza-release.jks" \
-            -storepass "$RYUZA_KEYSTORE_PASSWORD" -alias "$RYUZA_KEY_ALIAS" >/dev/null
-          echo "RYUZA_RELEASE_STORE_FILE=$RUNNER_TEMP/ryuza-release.jks" >> "$GITHUB_ENV"
+          python3 - <<'PYBUNDLE'
+          import base64, json, os, pathlib, re, sys
+          try:
+              raw = base64.b64decode(os.environ["RYUZA_SIGNING_BUNDLE"], validate=True)
+              data = json.loads(raw.decode("utf-8"))
+              required = ("keystoreBase64", "storePassword", "alias", "keyPassword")
+              missing = [k for k in required if not isinstance(data.get(k), str) or not data[k].strip()]
+              if missing:
+                  raise ValueError("Bundle is missing fields: " + ", ".join(missing))
+              key_bytes = base64.b64decode(data["keystoreBase64"], validate=True)
+              if not key_bytes:
+                  raise ValueError("Keystore payload is empty")
+              key_path = pathlib.Path(os.environ["RUNNER_TEMP"]) / "ryuza-release.jks"
+              key_path.write_bytes(key_bytes)
+              env_path = pathlib.Path(os.environ["GITHUB_ENV"])
+              values = {
+                  "RYUZA_RELEASE_STORE_FILE": str(key_path),
+                  "RYUZA_KEYSTORE_PASSWORD": data["storePassword"],
+                  "RYUZA_KEY_ALIAS": data["alias"],
+                  "RYUZA_KEY_PASSWORD": data["keyPassword"],
+              }
+              for name, value in values.items():
+                  if "\n" in value or "\r" in value:
+                      raise ValueError("Invalid newline in signing metadata")
+                  with env_path.open("a", encoding="utf-8") as f:
+                      f.write(f"{name}={value}\n")
+              print("Signing bundle decoded; private signing values were not printed.")
+          except Exception as exc:
+              print("::error::Invalid RYUZA_SIGNING_BUNDLE: " + str(exc))
+              sys.exit(1)
+          PYBUNDLE
+
+          keytool -list -storetype JKS -keystore "$RUNNER_TEMP/ryuza-release.jks" \
+            -storepass "$(python3 -c 'import os,json,base64; print(json.loads(base64.b64decode(os.environ["RYUZA_SIGNING_BUNDLE"]))["storePassword"])')" \
+            -alias "$(python3 -c 'import os,json,base64; print(json.loads(base64.b64decode(os.environ["RYUZA_SIGNING_BUNDLE"]))["alias"])')" >/dev/null
           echo "RYUZA_BUILD_MODE=release" >> "$GITHUB_ENV"
           echo "### Stable signing enabled" >> "$GITHUB_STEP_SUMMARY"
-          echo "All four signing secrets were found and the keystore alias/password were validated. Official APK will be signed with the persistent keystore." >> "$GITHUB_STEP_SUMMARY"
+          echo "The single signing bundle was decoded and its keystore credentials were validated. Official APK will use the persistent Ryuza key." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Locate Android SDK manager
         shell: bash
@@ -110,10 +131,6 @@ jobs:
 
       - name: Build signed release APK
         if: env.RYUZA_BUILD_MODE == 'release'
-        env:
-          RYUZA_KEYSTORE_PASSWORD: ${{ secrets.RYUZA_KEYSTORE_PASSWORD }}
-          RYUZA_KEY_ALIAS: ${{ secrets.RYUZA_KEY_ALIAS }}
-          RYUZA_KEY_PASSWORD: ${{ secrets.RYUZA_KEY_PASSWORD }}
         run: gradle --no-daemon assembleRelease
 
       - name: Build debug APK (pull-request validation only)
