@@ -3,6 +3,7 @@ package com.ryuzaofficialscriptml
 import android.Manifest
 import android.animation.ValueAnimator
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.AlertDialog
 import android.app.Dialog
 import android.app.NotificationChannel
@@ -21,6 +22,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.os.StatFs
 import android.os.Environment
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -128,6 +130,16 @@ class MainActivity : Activity() {
     @Volatile private var activityInForeground = false
     @Volatile private var lastFirebaseServerDateMs = 0L
     @Volatile private var lastFirebaseServerElapsedMs = 0L
+    @Volatile private var diagnosticAppHealth = "unknown"
+    @Volatile private var diagnosticExtractorStatus = "unknown"
+    @Volatile private var diagnosticStage = "app_start"
+    @Volatile private var diagnosticMessage = "Belum ada pemeriksaan diagnostik"
+    @Volatile private var diagnosticLastErrorTitle = ""
+    @Volatile private var diagnosticLastErrorMessage = ""
+    @Volatile private var diagnosticLastErrorAtMs = 0L
+    @Volatile private var diagnosticErrorCount = 0
+    @Volatile private var diagnosticLastExtractDurationMs = 0L
+    @Volatile private var extractionStartedAtMs = 0L
     @Volatile private var licenseVerified = false
     @Volatile private var licenseCheckInProgress = false
     @Volatile private var latestKnownVersionCode = 0L
@@ -259,6 +271,14 @@ class MainActivity : Activity() {
         extractorHealthTimeout?.let { mainHandler.removeCallbacks(it) }
         extractorHealthTimeout = null
         mainHandler.removeCallbacks(bindTimeout)
+        reportDeviceDiagnostic(
+            appHealth = "error",
+            extractorStatus = "offline",
+            stage = "shizuku_binder_dead",
+            message = "Server Shizuku terputus.",
+            errorTitle = "Shizuku",
+            isError = true
+        )
         if (::statusText.isInitialized) {
             setStatus("Server Shizuku terputus. Aktifkan kembali Shizuku.", false)
             restoreScannerControls()
@@ -294,6 +314,12 @@ class MainActivity : Activity() {
             isBinding = false
             extractorReconnectScheduled = false
             mainHandler.removeCallbacks(bindTimeout)
+            reportDeviceDiagnostic(
+                appHealth = "working",
+                extractorStatus = "checking",
+                stage = "extractor_bind",
+                message = "Binder terhubung; memeriksa respons extractor."
+            )
             runOnUiThread {
                 setStatus("Shizuku aktif • memeriksa respons layanan extractor…", true)
                 verifyExtractorHealth(remote)
@@ -1055,6 +1081,56 @@ class MainActivity : Activity() {
      * Collects a small, transparent device snapshot for the admin's active-licence dashboard.
      * No hardware identifier, phone number, contacts, files, or location is collected.
      */
+    private fun sanitizeDiagnosticText(value: String?, limit: Int): String = (value ?: "")
+        .replace(Regex("[\\r\\n\\t]+"), " ")
+        .replace(Regex("/storage/emulated/0/[^\\s]+"), "<path>")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+        .take(limit)
+
+    /** Updates lightweight device diagnostics. Only hardware/system specs and app-service status are sent. */
+    private fun reportDeviceDiagnostic(
+        appHealth: String? = null,
+        extractorStatus: String? = null,
+        stage: String? = null,
+        message: String? = null,
+        errorTitle: String? = null,
+        isError: Boolean = false
+    ) {
+        val now = currentFirebaseServerTimeMs()
+        if (appHealth != null) diagnosticAppHealth = appHealth
+        if (extractorStatus != null) diagnosticExtractorStatus = extractorStatus
+        if (stage != null) diagnosticStage = sanitizeDiagnosticText(stage, 48)
+        if (message != null) diagnosticMessage = sanitizeDiagnosticText(message, 180)
+        if (isError) {
+            val safeTitle = sanitizeDiagnosticText(errorTitle ?: "Error aplikasi", 60)
+            val safeMessage = sanitizeDiagnosticText(message ?: "Terjadi kesalahan tanpa pesan tambahan.", 240)
+            val duplicate = safeTitle == diagnosticLastErrorTitle &&
+                safeMessage == diagnosticLastErrorMessage &&
+                now - diagnosticLastErrorAtMs < 15_000L
+            if (!duplicate) {
+                diagnosticLastErrorTitle = safeTitle
+                diagnosticLastErrorMessage = safeMessage
+                diagnosticLastErrorAtMs = now
+                val count = licensePrefs.getInt("diagnostic_error_count", 0) + 1
+                diagnosticErrorCount = count
+                licensePrefs.edit().putInt("diagnostic_error_count", count).apply()
+            }
+        }
+        licensePrefs.edit()
+            .putString("diagnostic_app_health", diagnosticAppHealth)
+            .putString("diagnostic_extractor_status", diagnosticExtractorStatus)
+            .putString("diagnostic_stage", diagnosticStage)
+            .putString("diagnostic_message", diagnosticMessage)
+            .putString("diagnostic_last_error_title", diagnosticLastErrorTitle)
+            .putString("diagnostic_last_error_message", diagnosticLastErrorMessage)
+            .putLong("diagnostic_last_error_at_ms", diagnosticLastErrorAtMs)
+            .putLong("diagnostic_last_extract_duration_ms", diagnosticLastExtractDurationMs)
+            .apply()
+        if (licenseVerified) queuePresenceUpdate(true)
+    }
+
+    /** Collects a transparent device snapshot for the admin dashboard. No IMEI, phone number, files, or location. */
     private fun collectDevicePresenceInfo(): JSONObject {
         val batteryIntent = try {
             applicationContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -1065,12 +1141,9 @@ class MainActivity : Activity() {
 
         val level = batteryIntent?.getIntExtra("level", -1) ?: -1
         val scale = batteryIntent?.getIntExtra("scale", -1) ?: -1
-        val batteryPercent = if (level >= 0 && scale > 0) {
-            ((level * 100f) / scale).toInt().coerceIn(0, 100)
-        } else -1
+        val batteryPercent = if (level >= 0 && scale > 0) ((level * 100f) / scale).toInt().coerceIn(0, 100) else -1
         val batteryStatusCode = batteryIntent?.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1) ?: -1
-        val charging = batteryStatusCode == android.os.BatteryManager.BATTERY_STATUS_CHARGING ||
-            batteryStatusCode == android.os.BatteryManager.BATTERY_STATUS_FULL
+        val charging = batteryStatusCode == android.os.BatteryManager.BATTERY_STATUS_CHARGING || batteryStatusCode == android.os.BatteryManager.BATTERY_STATUS_FULL
         val batteryStatus = when (batteryStatusCode) {
             android.os.BatteryManager.BATTERY_STATUS_CHARGING -> "Mengisi"
             android.os.BatteryManager.BATTERY_STATUS_FULL -> "Penuh"
@@ -1078,45 +1151,78 @@ class MainActivity : Activity() {
             android.os.BatteryManager.BATTERY_STATUS_NOT_CHARGING -> "Tidak mengisi"
             else -> "Tidak diketahui"
         }
-        fun clean(value: String?, limit: Int): String = (value ?: "")
-            .replace(Regex("[\\r\\n\\t]+"), " ")
-            .replace(Regex("\\s+"), " ")
-            .trim()
-            .take(limit)
-            .ifBlank { "Tidak diketahui" }
+        val batteryTemperatureRaw = batteryIntent?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE) ?: Int.MIN_VALUE
+        val batteryTemperatureC = if (batteryTemperatureRaw != Int.MIN_VALUE) batteryTemperatureRaw / 10.0 else null
 
-        val packageInfo = try {
-            packageManager.getPackageInfo(packageName, 0)
-        } catch (error: Exception) {
-            Log.w("RyuzaPresence", "Unable to read app version", error)
-            null
+        fun clean(value: String?, limit: Int): String = sanitizeDiagnosticText(value, limit).ifBlank { "Tidak diketahui" }
+        val packageInfo = try { packageManager.getPackageInfo(packageName, 0) } catch (error: Exception) {
+            Log.w("RyuzaPresence", "Unable to read app version", error); null
         }
         val appVersion = packageInfo?.versionName ?: "Tidak diketahui"
-        val appVersionCode = packageInfo?.let {
-            if (Build.VERSION.SDK_INT >= 28) it.longVersionCode else it.versionCode.toLong()
-        } ?: 0L
+        val appVersionCode = packageInfo?.let { if (Build.VERSION.SDK_INT >= 28) it.longVersionCode else it.versionCode.toLong() } ?: 0L
         val manufacturer = clean(Build.MANUFACTURER, 40)
         val model = clean(Build.MODEL, 80)
         val androidRelease = clean(Build.VERSION.RELEASE, 30)
         val deviceName = clean("$manufacturer $model", 120)
+        val memory = android.app.ActivityManager.MemoryInfo()
+        try { getSystemService(ActivityManager::class.java)?.getMemoryInfo(memory) } catch (_: Exception) { }
+        val ramTotalMb = if (memory.totalMem > 0L) memory.totalMem / (1024L * 1024L) else 0L
+        val ramAvailableMb = if (memory.availMem > 0L) memory.availMem / (1024L * 1024L) else 0L
+        var storageTotalMb = 0L
+        var storageFreeMb = 0L
+        try {
+            val stat = StatFs(Environment.getDataDirectory().absolutePath)
+            storageTotalMb = stat.totalBytes / (1024L * 1024L)
+            storageFreeMb = stat.availableBytes / (1024L * 1024L)
+        } catch (error: Exception) { Log.w("RyuzaPresence", "Unable to read storage metrics", error) }
+        val metrics = resources.displayMetrics
+        val refreshRateHz = try { windowManager.defaultDisplay.refreshRate.toInt() } catch (_: Exception) { 0 }
+        val shizukuState = try {
+            when {
+                !Shizuku.pingBinder() -> "inactive"
+                Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED -> "permission_denied"
+                else -> "active"
+            }
+        } catch (_: Exception) { "unknown" }
+        if (diagnosticErrorCount == 0) diagnosticErrorCount = licensePrefs.getInt("diagnostic_error_count", 0)
+        if (diagnosticLastErrorTitle.isBlank()) diagnosticLastErrorTitle = licensePrefs.getString("diagnostic_last_error_title", "").orEmpty()
+        if (diagnosticLastErrorMessage.isBlank()) diagnosticLastErrorMessage = licensePrefs.getString("diagnostic_last_error_message", "").orEmpty()
+        if (diagnosticLastErrorAtMs == 0L) diagnosticLastErrorAtMs = licensePrefs.getLong("diagnostic_last_error_at_ms", 0L)
+        if (diagnosticAppHealth == "unknown") diagnosticAppHealth = licensePrefs.getString("diagnostic_app_health", "unknown").orEmpty()
+        if (diagnosticExtractorStatus == "unknown") diagnosticExtractorStatus = licensePrefs.getString("diagnostic_extractor_status", "unknown").orEmpty()
+        if (diagnosticStage == "app_start") diagnosticStage = licensePrefs.getString("diagnostic_stage", "app_start").orEmpty()
+        if (diagnosticMessage == "Belum ada pemeriksaan diagnostik") diagnosticMessage = licensePrefs.getString("diagnostic_message", diagnosticMessage).orEmpty()
+        if (diagnosticLastExtractDurationMs == 0L) diagnosticLastExtractDurationMs = licensePrefs.getLong("diagnostic_last_extract_duration_ms", 0L)
 
         val info = JSONObject()
-            // Canonical fields used by the admin dashboard.
-            .put("brand", manufacturer)
-            .put("model", model)
-            .put("androidVersion", androidRelease)
-            .put("androidSdk", Build.VERSION.SDK_INT)
-            .put("batteryStatus", batteryStatus)
-            .put("charging", charging)
-            .put("appVersion", clean(appVersion, 32))
-            // Explicit aliases make the record easier to inspect and migrate.
-            .put("manufacturer", manufacturer)
-            .put("deviceModel", model)
-            .put("deviceName", deviceName)
-            .put("androidRelease", androidRelease)
-            .put("appVersionCode", appVersionCode)
-            .put("deviceInfoVersion", 1)
+            .put("brand", manufacturer).put("model", model).put("androidVersion", androidRelease)
+            .put("androidSdk", Build.VERSION.SDK_INT).put("batteryStatus", batteryStatus).put("charging", charging)
+            .put("appVersion", clean(appVersion, 32)).put("manufacturer", manufacturer).put("deviceModel", model)
+            .put("deviceName", deviceName).put("androidRelease", androidRelease).put("appVersionCode", appVersionCode)
+            .put("deviceInfoVersion", 2)
+            .put("deviceCodename", clean(Build.DEVICE, 60)).put("product", clean(Build.PRODUCT, 60)).put("hardware", clean(Build.HARDWARE, 60))
+            .put("cpuAbi", clean(Build.SUPPORTED_ABIS.firstOrNull(), 40)).put("cpuCores", Runtime.getRuntime().availableProcessors())
+            .put("ramTotalMb", ramTotalMb).put("ramAvailableMb", ramAvailableMb)
+            .put("storageTotalMb", storageTotalMb).put("storageFreeMb", storageFreeMb)
+            .put("screenWidthPx", metrics.widthPixels).put("screenHeightPx", metrics.heightPixels)
+            .put("densityDpi", metrics.densityDpi).put("refreshRateHz", refreshRateHz)
+            .put("securityPatch", clean(Build.VERSION.SECURITY_PATCH, 20))
+            .put("shizukuStatus", shizukuState)
+            .put("appHealth", diagnosticAppHealth).put("extractorStatus", diagnosticExtractorStatus)
+            .put("diagnosticStage", clean(diagnosticStage, 48)).put("diagnosticMessage", clean(diagnosticMessage, 180))
+            .put("lastErrorTitle", sanitizeDiagnosticText(diagnosticLastErrorTitle, 60)).put("lastErrorMessage", sanitizeDiagnosticText(diagnosticLastErrorMessage, 240))
+            .put("lastErrorAtMs", diagnosticLastErrorAtMs).put("errorCount", licensePrefs.getInt("diagnostic_error_count", 0))
+            .put("lastExtractDurationMs", diagnosticLastExtractDurationMs)
+            .put("diagnosticUpdatedAtMs", currentFirebaseServerTimeMs())
+        if (Build.VERSION.SDK_INT >= 31) {
+            info.put("socManufacturer", clean(Build.SOC_MANUFACTURER, 60))
+            info.put("socModel", clean(Build.SOC_MODEL, 60))
+        } else {
+            info.put("socManufacturer", "Tidak tersedia pada Android ini")
+            info.put("socModel", clean(Build.HARDWARE, 60))
+        }
         if (batteryPercent >= 0) info.put("batteryPercent", batteryPercent)
+        if (batteryTemperatureC != null) info.put("batteryTemperatureC", batteryTemperatureC)
         return info
     }
 
@@ -3554,6 +3660,13 @@ class MainActivity : Activity() {
         }
         if (selectedFolders.isEmpty()) { setStatus("Pilih minimal satu folder.", false); return }
         isExtracting = true
+        extractionStartedAtMs = System.currentTimeMillis()
+        reportDeviceDiagnostic(
+            appHealth = "working",
+            extractorStatus = "extracting",
+            stage = "extract_start",
+            message = "Sedang memasang ${File(zipName).name.take(120)}"
+        )
         extractButton.isEnabled = false
         scanButton.isEnabled = false
         setFolderChecksEnabled(false)
@@ -3599,6 +3712,13 @@ class MainActivity : Activity() {
                 val finalResult = service.extract(countPfd!!, extractPfd!!, destination, selectedJson, overwriteExisting, callback)
                 // Fire-and-forget audit event: monitoring must never delay or fail the installation.
                 queueScriptInstallEvent(zipName)
+                diagnosticLastExtractDurationMs = (System.currentTimeMillis() - extractionStartedAtMs).coerceAtLeast(0L)
+                reportDeviceDiagnostic(
+                    appHealth = "ok",
+                    extractorStatus = "ready",
+                    stage = "extract_success",
+                    message = "Pemasangan ${File(zipName).name.take(120)} berhasil."
+                )
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     progressBar.progress = 100
@@ -3615,6 +3735,7 @@ class MainActivity : Activity() {
                 }
             } catch (e: Exception) {
                 val message = e.message ?: e.javaClass.simpleName.ifBlank { "Kesalahan tidak diketahui" }
+                diagnosticLastExtractDurationMs = (System.currentTimeMillis() - extractionStartedAtMs).coerceAtLeast(0L)
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     progressText.text = "Ekstraksi gagal: $message"
@@ -3751,6 +3872,12 @@ class MainActivity : Activity() {
                     if (healthy && extractService === remote && remote.asBinder().isBinderAlive) {
                         extractorReconnectAttempts = 0
                         extractorReconnectScheduled = false
+                        reportDeviceDiagnostic(
+                            appHealth = "ok",
+                            extractorStatus = "ready",
+                            stage = "extractor_health_ok",
+                            message = "Shizuku dan layanan extractor merespons."
+                        )
                         setStatus("Shizuku aktif • layanan extractor siap", true)
                         restoreScannerControls()
                         runPendingShizukuActions()
@@ -3767,6 +3894,14 @@ class MainActivity : Activity() {
 
     private fun recoverExtractorService(reason: String, allowAutoRetry: Boolean) {
         if (extractorReconnectScheduled) return
+        reportDeviceDiagnostic(
+            appHealth = "error",
+            extractorStatus = "recovering",
+            stage = "extractor_recovery",
+            message = reason,
+            errorTitle = "Layanan Extractor",
+            isError = true
+        )
         extractorHealthCheckToken++
         extractorHealthCheckInProgress = false
         extractorHealthTimeout?.let { mainHandler.removeCallbacks(it) }
@@ -3845,6 +3980,10 @@ class MainActivity : Activity() {
     private fun checkShizuku() {
         try {
             if (!Shizuku.pingBinder()) {
+                reportDeviceDiagnostic(
+                    appHealth = "error", extractorStatus = "offline", stage = "shizuku_offline",
+                    message = "Server Shizuku belum tersambung.", errorTitle = "Server Shizuku", isError = true
+                )
                 extractService = null
                 isBinding = false
                 permissionRequestInFlight = false
@@ -3867,6 +4006,10 @@ class MainActivity : Activity() {
             if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
                 bindExtractService()
             } else if (!permissionRequestInFlight) {
+                reportDeviceDiagnostic(
+                    appHealth = "error", extractorStatus = "error", stage = "shizuku_permission",
+                    message = "Izin Shizuku untuk Ryuza belum diberikan.", errorTitle = "Izin Shizuku", isError = true
+                )
                 permissionRequestInFlight = true
                 setStatus("Shizuku aktif • menunggu izin Ryuza Official Script…", true)
                 Shizuku.requestPermission(permissionRequest)
@@ -3887,6 +4030,12 @@ class MainActivity : Activity() {
         if (isBinding || extractorReconnectScheduled) return
         try {
             isBinding = true
+            reportDeviceDiagnostic(
+                appHealth = "working",
+                extractorStatus = "checking",
+                stage = "extractor_bind_request",
+                message = "Memulai layanan extractor Shizuku."
+            )
             setStatus("Shizuku aktif • memulai layanan extractor baru…", true)
             mainHandler.removeCallbacks(bindTimeout)
             Shizuku.bindUserService(serviceArgs, serviceConnection)
@@ -4117,6 +4266,14 @@ class MainActivity : Activity() {
     }
 
     private fun addError(title: String, message: String) {
+        reportDeviceDiagnostic(
+            appHealth = "error",
+            extractorStatus = if (title.contains("Ekstraksi", true) || title.contains("extractor", true)) "error" else null,
+            stage = title.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), "_").take(40),
+            message = message,
+            errorTitle = title,
+            isError = true
+        )
         val old = JSONArray(prefs.getString("errors", "[]"))
         val updated = JSONArray().put(JSONObject().put("title", title).put("message", message).put("time", System.currentTimeMillis()))
         for (i in 0 until minOf(old.length(), 9)) updated.put(old.getJSONObject(i))

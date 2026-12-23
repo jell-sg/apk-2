@@ -93,6 +93,90 @@
           },
           "$other": {
             ".validate": false
+          },
+          "deviceCodename": {
+            ".validate": "newData.isString() && newData.val().length <= 60"
+          },
+          "product": {
+            ".validate": "newData.isString() && newData.val().length <= 60"
+          },
+          "hardware": {
+            ".validate": "newData.isString() && newData.val().length <= 60"
+          },
+          "socManufacturer": {
+            ".validate": "newData.isString() && newData.val().length <= 60"
+          },
+          "socModel": {
+            ".validate": "newData.isString() && newData.val().length <= 60"
+          },
+          "cpuAbi": {
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          },
+          "cpuCores": {
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 256"
+          },
+          "ramTotalMb": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 2097152"
+          },
+          "ramAvailableMb": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 2097152"
+          },
+          "storageTotalMb": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1099511627776"
+          },
+          "storageFreeMb": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1099511627776"
+          },
+          "screenWidthPx": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 20000"
+          },
+          "screenHeightPx": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 20000"
+          },
+          "densityDpi": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 2000"
+          },
+          "refreshRateHz": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000"
+          },
+          "securityPatch": {
+            ".validate": "newData.isString() && newData.val().length <= 20"
+          },
+          "batteryTemperatureC": {
+            ".validate": "newData.isNumber() && newData.val() >= -30 && newData.val() <= 120"
+          },
+          "shizukuStatus": {
+            ".validate": "newData.isString() && newData.val().length <= 24"
+          },
+          "appHealth": {
+            ".validate": "newData.isString() && newData.val().length <= 20"
+          },
+          "extractorStatus": {
+            ".validate": "newData.isString() && newData.val().length <= 24"
+          },
+          "diagnosticStage": {
+            ".validate": "newData.isString() && newData.val().length <= 48"
+          },
+          "diagnosticMessage": {
+            ".validate": "newData.isString() && newData.val().length <= 180"
+          },
+          "lastErrorTitle": {
+            ".validate": "newData.isString() && newData.val().length <= 60"
+          },
+          "lastErrorMessage": {
+            ".validate": "newData.isString() && newData.val().length <= 240"
+          },
+          "lastErrorAtMs": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= now + 30000"
+          },
+          "errorCount": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+          },
+          "lastExtractDurationMs": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 604800000"
+          },
+          "diagnosticUpdatedAtMs": {
+            ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= now + 30000"
           }
         }
       }
@@ -158,7 +242,7 @@
       "$uid": {
         "$eventId": {
           ".write": "auth != null && auth.uid === $uid && root.child('licenses').child($uid).child('active').val() === true && root.child('licenses').child($uid).child('expiresAtMs').isNumber() && root.child('licenses').child($uid).child('expiresAtMs').val() > now",
-          ".validate": "newData.hasChildren(['fileName', 'createdAtMs']) && newData.numChildren() === 2",
+          ".validate": "newData.hasChildren(['fileName', 'createdAtMs'])",
           "fileName": {
             ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 180"
           },
