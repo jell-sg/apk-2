@@ -1,8 +1,8 @@
-## v2.4.0 — Nebula Premium Redesign
+## v2.4.2 — Package Rename & Device Info Fix
 
 UI Nebula Dark terbaru dengan navigasi dock, katalog lebih bersih, scanner terpadu, dan ringkasan lisensi pada Pengaturan.
 
-# Ryuza Official Script v2.4.0
+# Ryuza Official Script v2.4.2
 
 Aplikasi Android untuk mengelola pemasangan script/asset ZIP Mobile Legends melalui Shizuku. Project ini juga dilengkapi katalog, cache gambar lokal, popup status animasi, serta pemantauan lisensi dan perangkat di dashboard admin.
 
@@ -51,3 +51,15 @@ Setelah merilis APK v2.3.4 (versionCode 38), set `latestVersionCode` sesuai rili
 ## Firebase Rules
 
 Publikasikan `database.rules.json` atau `Ryuza-Realtime-Database-Rules-Device-Info.json` di Realtime Database project `skinml-8871f`. Rules memberikan akses baca `/appControl` dan `/appNotifications` hanya kepada admin serta pengguna dengan lisensi aktif yang belum kedaluwarsa; penulisan tetap khusus admin.
+
+
+## v2.4.2 — Package ID dan Device Info
+
+- Android applicationId dan namespace diganti menjadi `com.ryuzaofficialscriptml`.
+- Seluruh deklarasi Kotlin dan AIDL dipindahkan ke package baru.
+- Presence mengirim info perangkat versi 1: merek, model, nama perangkat, Android release/API, baterai, status pengisian, versi dan versionCode aplikasi.
+- Dashboard admin tidak lagi menyembunyikan sesi presence yang UID-nya belum cocok dengan daftar lisensi; sesi tersebut ditampilkan sebagai diagnostik.
+- Dashboard menghitung ulang perangkat ketika data lisensi tiba, sehingga urutan event Firebase tidak menyebabkan daftar perangkat kosong.
+- Rules Realtime Database diperluas untuk memvalidasi field info perangkat baru.
+
+**Catatan perubahan package:** Android memperlakukan `com.ryuzaofficialscriptml` sebagai aplikasi berbeda dari `com.zipbuddy.extractor`. Pengguna perlu memasang APK baru dan memasukkan serial key kembali. Data lokal/cache dan izin Shizuku pada package lama tidak otomatis berpindah. Jangan hapus aplikasi lama sampai aplikasi baru berhasil login dan diuji. Jika API key Firebase dibatasi berdasarkan package/SHA-1, tambahkan aplikasi Android baru di Firebase Console dengan package `com.ryuzaofficialscriptml` dan fingerprint sertifikat APK baru.

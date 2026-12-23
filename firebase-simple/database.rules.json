@@ -73,6 +73,24 @@
           "appVersion": {
             ".validate": "newData.isString() && newData.val().length <= 32"
           },
+          "manufacturer": {
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          },
+          "deviceModel": {
+            ".validate": "newData.isString() && newData.val().length <= 80"
+          },
+          "deviceName": {
+            ".validate": "newData.isString() && newData.val().length <= 120"
+          },
+          "androidRelease": {
+            ".validate": "newData.isString() && newData.val().length <= 30"
+          },
+          "appVersionCode": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+          },
+          "deviceInfoVersion": {
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 10"
+          },
           "$other": {
             ".validate": false
           }

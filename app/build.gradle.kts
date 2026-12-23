@@ -69,7 +69,7 @@ android {
     buildFeatures {
         aidl = true
     }
-    namespace = "com.zipbuddy.extractor"
+    namespace = "com.ryuzaofficialscriptml"
     compileSdk = 36
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -77,11 +77,11 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.zipbuddy.extractor"
+        applicationId = "com.ryuzaofficialscriptml"
         minSdk = 26
         targetSdk = 36
-        versionCode = 39
-        versionName = "2.4.0"
+        versionCode = 42
+        versionName = "2.4.2"
     }
 }
 

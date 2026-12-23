@@ -97,39 +97,48 @@ function renderLiveStats(){
  const now=Date.now()+serverTimeOffset,cutoff=now-90000,historyCutoff=now-7*24*60*60*1000,online=[],devices=[];
  const licenseMap=new Map(records.map(r=>[r.uid,r]));
  Object.entries(presenceData||{}).forEach(([uid,sessionMap])=>{
-  const license=licenseMap.get(uid);if(!license)return;
+  const license=licenseMap.get(uid)||null;
   let lastSeen=0,deviceCount=0;
   Object.entries(sessionMap||{}).forEach(([sessionId,session])=>{
    const seen=Number(session?.lastSeenAtMs||0);if(!seen||seen>now+30000)return;
-   const expiry=Number(license.expiresAtMs||0);
-   const licenseActive=!!license.active&&expiry>now;
+   const expiry=Number(license?.expiresAtMs||0);
+   const licenseActive=!!license&&!!license.active&&expiry>now;
    const isOnline=session?.online===true&&seen>=cutoff&&licenseActive;
    if(isOnline){deviceCount++;lastSeen=Math.max(lastSeen,seen)}
    if(seen>=historyCutoff){
-    devices.push({uid,sessionId,label:license.label||"Ryuza User",keyLast4:license.keyLast4||"----",lastSeen:seen,isOnline,
-     licenseState:!license.active?"KEY DICABUT":expiry<=now?"KEDALUWARSA":"LISENSI AKTIF",
-     brand:session?.brand||"",model:session?.model||"",androidVersion:session?.androidVersion||"",androidSdk:session?.androidSdk||"",
-     batteryPercent:Number.isFinite(Number(session?.batteryPercent))?Number(session.batteryPercent):null,
+    const brand=session?.brand||session?.manufacturer||"";
+    const model=session?.model||session?.deviceModel||"";
+    const deviceName=session?.deviceName||[brand,model].filter(Boolean).join(" ");
+    const androidVersion=session?.androidVersion||session?.androidRelease||"";
+    const batteryValue=Number(session?.batteryPercent);
+    const infoReceived=Number(session?.deviceInfoVersion||0)>=1||!!deviceName||!!androidVersion||!!session?.appVersion||Number.isFinite(batteryValue);
+    devices.push({uid,sessionId,label:license?.label||"Lisensi tidak ditemukan",keyLast4:license?.keyLast4||"----",lastSeen:seen,isOnline,
+     licenseState:!license?"UID LISENSI TIDAK COCOK":!license.active?"KEY DICABUT":expiry<=now?"KEDALUWARSA":"LISENSI AKTIF",
+     brand,model,deviceName,androidVersion,androidSdk:session?.androidSdk||"",
+     batteryPercent:Number.isFinite(batteryValue)?batteryValue:null,
      batteryStatus:session?.batteryStatus||"Tidak diketahui",charging:session?.charging===true,
-     appVersion:session?.appVersion||"Belum tersedia",licenseActive
+     appVersion:session?.appVersion||"Belum tersedia",appVersionCode:session?.appVersionCode||"",
+     infoReceived,licenseActive
     });
    }
   });
-  if(deviceCount&&license.active&&Number(license.expiresAtMs||0)>now){
+  if(deviceCount&&license&&license.active&&Number(license.expiresAtMs||0)>now){
    online.push({uid,label:license.label||"Ryuza User",keyLast4:license.keyLast4||"----",lastSeen,deviceCount});
   }
  });
  online.sort((a,b)=>b.lastSeen-a.lastSeen);devices.sort((a,b)=>b.lastSeen-a.lastSeen);
  const rawPresenceUsers=Object.keys(presenceData||{}).length;
  const rawPresenceSessions=Object.values(presenceData||{}).reduce((n,v)=>n+Object.keys(v||{}).length,0);
+ const deviceInfoSessions=devices.filter(d=>d.infoReceived).length;
+ const unmatchedDevices=devices.filter(d=>!licenseMap.has(d.uid)).length;
  const active=records.filter(r=>!!r.active&&Number(r.expiresAtMs||0)>now).length;
  const onlineDevices=devices.filter(d=>d.isOnline&&d.licenseActive).length;
  const diag=$('presenceDiagnostics');
  if(diag){
   if(presenceLoadError) diag.textContent=`Diagnostik: gagal membaca /presence. Firebase: ${presenceErrorText||'PERMISSION_DENIED / koneksi gagal'}`;
-  else if(!rawPresenceSessions) diag.textContent='Diagnostik: Firebase dapat dibaca, tetapi belum ada heartbeat di /presence. Gunakan APK v2.3.3, serial key aktif, lalu biarkan aplikasi terbuka sekitar 10–15 detik.';
-  else if(!online.length) diag.textContent=`Diagnostik: menerima ${rawPresenceSessions} sesi dari ${rawPresenceUsers} UID, tetapi tidak ada heartbeat aktif dalam 90 detik.`;
-  else diag.textContent=`Diagnostik: ${rawPresenceSessions} sesi dari ${rawPresenceUsers} UID • waktu server diselaraskan (${Math.round(serverTimeOffset)} ms).`;
+  else if(!rawPresenceSessions) diag.textContent='Diagnostik: Firebase dapat dibaca, tetapi belum ada heartbeat. Buka APK versi 2.4.2 dengan serial key aktif selama 10–15 detik.';
+  else if(!deviceInfoSessions) diag.textContent=`Diagnostik: ${rawPresenceSessions} sesi terbaca, tetapi belum berisi data perangkat. Pastikan APK 2.4.2 sudah terpasang dan status heartbeat berhasil.`;
+  else diag.textContent=`Diagnostik: ${deviceInfoSessions}/${devices.length} sesi memiliki info HP • ${unmatchedDevices} UID tanpa data lisensi yang cocok • ${rawPresenceSessions} sesi total.`;
  }
  $('onlineUserCount').textContent=String(online.length);
  $('onlineDeviceCount').textContent=String(onlineDevices);
@@ -138,25 +147,27 @@ function renderLiveStats(){
  if(presenceLoadError){$('onlineUserList').innerHTML=`<div class="empty">Gagal membaca data online: ${esc(presenceErrorText||'Firebase read error')}</div>`;$('deviceList').innerHTML='<div class="empty">Informasi perangkat tidak dapat dibaca.</div>';return}
  if(!online.length){$('onlineUserList').innerHTML='<div class="empty">Belum ada pengguna online saat ini.</div>'}
  else $('onlineUserList').innerHTML=online.map(u=>`<div class="live-user"><div><strong><span class="live-dot"></span>${esc(u.label)}</strong><div class="meta">Serial key •••• ${esc(u.keyLast4)}</div></div><div class="live-time">${u.deviceCount} HP online<br>${esc(new Date(u.lastSeen).toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit",second:"2-digit"}))}</div></div>`).join("");
- if(!devices.length){$('deviceList').innerHTML='<div class="empty">Belum ada data perangkat. Pengguna perlu membuka APK v2.3.3 atau lebih baru.</div>';return}
+ if(!devices.length){$('deviceList').innerHTML='<div class="empty">Belum ada sesi perangkat dalam 7 hari terakhir. Pengguna perlu membuka APK 2.4.2 dan login dengan serial key aktif.</div>';return}
  $('deviceList').innerHTML=devices.map(d=>{
-  const title=[d.brand,d.model].filter(Boolean).join(" ")||"Perangkat tidak dikenal";
-  const android=d.androidVersion?`Android ${esc(d.androidVersion)}${d.androidSdk?` · API ${esc(d.androidSdk)}`:""}`:"Versi Android belum tersedia";
-  const battery=d.batteryPercent===null?"Baterai tidak terbaca":`${Math.max(0,Math.min(100,d.batteryPercent))}% · ${esc(d.batteryStatus)}`;
+  const title=d.deviceName||[d.brand,d.model].filter(Boolean).join(" ")||"Nama perangkat belum tersedia";
+  const android=d.androidVersion?`Android ${esc(d.androidVersion)}${d.androidSdk?` · API ${esc(d.androidSdk)}`:""}`:"Versi Android belum diterima";
+  const battery=d.batteryPercent===null?"Baterai belum diterima":`${Math.max(0,Math.min(100,d.batteryPercent))}% · ${esc(d.batteryStatus)}`;
   const batteryBar=d.batteryPercent===null?"":`<div class="battery-track"><div class="battery-fill" style="width:${Math.max(0,Math.min(100,d.batteryPercent))}%"></div></div>`;
   const state=d.isOnline?'<span class="status"><span class="live-dot"></span>ONLINE</span>':'<span class="status off">OFFLINE</span>';
   const licenseState=d.licenseActive?'<span class="status">LISENSI AKTIF</span>':'<span class="status off">'+esc(d.licenseState)+'</span>';
-  return `<article class="device-card"><div class="device-head"><div><div class="device-title">${esc(title)}</div><div class="device-sub">${esc(d.label)} · Serial •••• ${esc(d.keyLast4)} · Sesi …${esc(d.sessionId.slice(-6))}</div></div><div>${state}</div></div><div class="device-meta"><div class="device-pill"><b>MEREK / MODEL</b>${esc(title)}</div><div class="device-pill"><b>VERSI ANDROID</b>${android}</div><div class="device-pill"><b>BATERAI</b>${battery}${batteryBar}</div><div class="device-pill"><b>STATUS PENGISIAN</b>${d.charging?'Sedang mengisi':'Tidak mengisi'} · ${esc(d.batteryStatus)}</div><div class="device-pill"><b>VERSI APLIKASI</b>${esc(d.appVersion)}</div><div class="device-pill"><b>STATUS SERIAL KEY</b>${licenseState}</div></div><div class="device-footer"><span>Terakhir aktif: ${esc(fmt(d.lastSeen))}</span><span>Data sesi perangkat</span></div></article>`;
+  const infoStatus=d.infoReceived?'<span class="status">INFO HP DITERIMA</span>':'<span class="status off">INFO HP BELUM DITERIMA</span>';
+  const appVersion=`${esc(d.appVersion)}${d.appVersionCode?` · Code ${esc(d.appVersionCode)}`:""}`;
+  return `<article class="device-card"><div class="device-head"><div><div class="device-title">${esc(title)}</div><div class="device-sub">${esc(d.label)} · Serial •••• ${esc(d.keyLast4)} · UID …${esc(d.uid.slice(-6))} · Sesi …${esc(d.sessionId.slice(-6))}</div></div><div>${state}</div></div><div class="device-meta"><div class="device-pill"><b>STATUS INFO HP</b>${infoStatus}</div><div class="device-pill"><b>MEREK / MODEL</b>${esc(title)}</div><div class="device-pill"><b>VERSI ANDROID</b>${android}</div><div class="device-pill"><b>BATERAI</b>${battery}${batteryBar}</div><div class="device-pill"><b>STATUS PENGISIAN</b>${d.charging?'Sedang mengisi':'Tidak mengisi'} · ${esc(d.batteryStatus)}</div><div class="device-pill"><b>VERSI APLIKASI</b>${appVersion}</div><div class="device-pill"><b>STATUS SERIAL KEY</b>${licenseState}</div></div><div class="device-footer"><span>Terakhir aktif: ${esc(fmt(d.lastSeen))}</span><span>Data sesi perangkat</span></div></article>`;
  }).join("");
 }
-function renderAppControl(config){currentAppControl=config||{};$('latestVersionCode').value=config.latestVersionCode??38;$('latestVersionName').value=config.latestVersionName??"2.3.4";$('minSupportedVersionCode').value=config.minSupportedVersionCode??0;$('updateUrl').value=config.updateUrl||"";$('updateMessage').value=config.updateMessage||"Versi aplikasi ini sudah tidak didukung. Perbarui untuk melanjutkan.";$('maintenanceEnabled').checked=!!config.maintenanceEnabled;$('maintenanceMessage').value=config.maintenanceMessage||"Aplikasi sedang dalam pemeliharaan. Silakan coba lagi nanti."}
+function renderAppControl(config){currentAppControl=config||{};$('latestVersionCode').value=config.latestVersionCode??42;$('latestVersionName').value=config.latestVersionName??"2.4.2";$('minSupportedVersionCode').value=config.minSupportedVersionCode??0;$('updateUrl').value=config.updateUrl||"";$('updateMessage').value=config.updateMessage||"Versi aplikasi ini sudah tidak didukung. Perbarui untuk melanjutkan.";$('maintenanceEnabled').checked=!!config.maintenanceEnabled;$('maintenanceMessage').value=config.maintenanceMessage||"Aplikasi sedang dalam pemeliharaan. Silakan coba lagi nanti."}
 function renderAdminNotifications(data){adminNotifications=data||{};const items=Object.entries(adminNotifications).map(([id,v])=>({id,...(v||{})})).sort((a,b)=>(b.createdAtMs||0)-(a.createdAtMs||0));if(!items.length){$('adminNotificationList').innerHTML='<div class="empty">Belum ada notifikasi yang dikirim.</div>';return}
 $('adminNotificationList').innerHTML=items.slice(0,40).map(n=>`<article class="notice-admin" data-notice-id="${esc(n.id)}"><div class="itemtop"><div><strong>${esc(n.title||'Tanpa judul')}</strong><div class="meta">${esc(fmt(n.createdAtMs))} · ${n.active?'Aktif':'Disembunyikan'}</div></div><span class="status ${n.active?'':'off'}">${n.active?'TERBIT':'NONAKTIF'}</span></div><div class="meta" style="margin-top:9px;white-space:pre-wrap">${esc(n.body||'')}</div>${n.url?`<div class="meta">${esc(n.url)}</div>`:''}<div class="notice-admin-actions"><button class="btn secondary toggle-notice">${n.active?'SEMBUNYIKAN':'TERBITKAN LAGI'}</button><button class="btn danger delete-notice">HAPUS</button></div></article>`).join("");
 $('adminNotificationList').querySelectorAll('[data-notice-id]').forEach(card=>{const id=card.dataset.noticeId;card.querySelector('.toggle-notice').onclick=async()=>{try{await update(ref(db,`appNotifications/${id}`),{active:!adminNotifications[id]?.active})}catch(e){alert(e.message)}};card.querySelector('.delete-notice').onclick=async()=>{if(!confirm('Hapus notifikasi ini dari Firebase?'))return;try{await remove(ref(db,`appNotifications/${id}`))}catch(e){alert(e.message)}}})}
 function stopLiveStats(){if(appControlUnsubscribe){appControlUnsubscribe();appControlUnsubscribe=null}if(notificationsUnsubscribe){notificationsUnsubscribe();notificationsUnsubscribe=null}if(presenceUnsubscribe){presenceUnsubscribe();presenceUnsubscribe=null}if(licensesUnsubscribe){licensesUnsubscribe();licensesUnsubscribe=null}if(serverOffsetUnsubscribe){serverOffsetUnsubscribe();serverOffsetUnsubscribe=null}if(liveStatsTimer){clearInterval(liveStatsTimer);liveStatsTimer=null}presenceData={};presenceLoadError=false;presenceErrorText=""}
 function startLiveStats(){
  stopLiveStats();$('liveConnection').textContent="MENGHUBUNGKAN…";$('liveConnection').className="status";
- licensesUnsubscribe=onValue(ref(db,"licenses"),snap=>{const obj=snap.val()||{};records=Object.entries(obj).map(([uid,v])=>({uid,...v})).sort((a,b)=>(b.createdAtMs||0)-(a.createdAtMs||0));renderRecords()},error=>{$('liveConnection').textContent="LISENSI ERROR";showMsg("listMsg",error.message||"Gagal membaca lisensi.","bad")});
+ licensesUnsubscribe=onValue(ref(db,"licenses"),snap=>{const obj=snap.val()||{};records=Object.entries(obj).map(([uid,v])=>({uid,...v})).sort((a,b)=>(b.createdAtMs||0)-(a.createdAtMs||0));renderRecords();renderLiveStats()},error=>{$('liveConnection').textContent="LISENSI ERROR";showMsg("listMsg",error.message||"Gagal membaca lisensi.","bad")});
  serverOffsetUnsubscribe=onValue(ref(db,".info/serverTimeOffset"),snap=>{serverTimeOffset=Number(snap.val()||0);renderLiveStats()});
  appControlUnsubscribe=onValue(ref(db,"appControl"),snap=>renderAppControl(snap.val()||{}),error=>showMsg("appControlMsg",error.message||"Gagal membaca pengaturan aplikasi.","bad"));
  notificationsUnsubscribe=onValue(ref(db,"appNotifications"),snap=>renderAdminNotifications(snap.val()||{}),error=>showMsg("notificationMsg",error.message||"Gagal membaca notifikasi.","bad"));
