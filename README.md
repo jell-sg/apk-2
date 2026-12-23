@@ -1,3 +1,5 @@
+Ryuza Official Script v2.5.5 — Device Intelligence & Admin Diagnostics
+
 # Ryuza Official Script v2.5.3 — Shizuku Bind Reliability Fix
 
 - Package: `com.ryuzaofficialscriptml`
@@ -39,6 +41,16 @@ Jika Actions melaporkan `Missing GitHub Actions secret: RYUZA_SIGNING_BUNDLE`, p
 - Automatic reconnect now retries up to 3 times with a longer shutdown gap between retries.
 
 
-## Script install activity (v2.5.4)
+## Script install activity (v2.5.5)
 
-After a successful extraction/install, the app sends the ZIP file name and timestamp to `/scriptInstallEvents/{licenseUid}/{eventId}`. The Admin dashboard (`admiserial-live-stats.html`) displays the events live. Deploy the included `Ryuza-Realtime-Database-Rules-v2.5.4.json` to enable the restricted event path. The event payload intentionally excludes file contents, storage path, and raw serial key.
+After a successful extraction/install, the app sends the ZIP file name and timestamp to `/scriptInstallEvents/{licenseUid}/{eventId}`. The Admin dashboard (`admiserial-live-stats.html`) displays the events live. Deploy the included `Ryuza-Realtime-Database-Rules-v2.5.5.json` to enable the restricted event path. The event payload intentionally excludes file contents, storage path, and raw serial key.
+
+
+## Device Intelligence v2.5.5
+
+1. Deploy `Ryuza-Realtime-Database-Rules-v2.5.5.json` to Firebase Realtime Database Rules (replace the full Rules document).
+2. Replace the Admin HTML with `admin/Ryuza-Official-Admin-v2.5.5-Device-Intelligence.html`.
+3. Build and install APK v2.5.5 (versionCode 55). Existing APKs do not send the new chipset/RAM/storage/display and Shizuku/extractor diagnostics.
+4. Keep the existing `RYUZA_SIGNING_BUNDLE` GitHub Actions secret unchanged.
+
+The Admin page separates healthy, error, recovering/attention, and offline devices. Detailed hardware fields are placed inside expandable cards to keep the page readable. Diagnostics are sent only for an authenticated license session; the app does not collect IMEI, phone numbers, contacts, file contents, or location.
