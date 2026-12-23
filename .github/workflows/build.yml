@@ -21,6 +21,10 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
+      - name: Clean duplicate drawable resources
+        shell: bash
+        run: bash scripts/clean-duplicate-drawables.sh
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -32,9 +36,28 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
-      # GitHub-hosted Ubuntu runners already include Android command-line tools.
-      # Do not use android-actions/setup-android here: its setup step may request
-      # the retired SDK package named "tools", causing "Failed to find package 'tools'".
+      - name: Configure stable APK signing
+        id: signing
+        shell: bash
+        env:
+          RYUZA_KEYSTORE_BASE64: ${{ secrets.RYUZA_KEYSTORE_BASE64 }}
+          RYUZA_KEYSTORE_PASSWORD: ${{ secrets.RYUZA_KEYSTORE_PASSWORD }}
+          RYUZA_KEY_ALIAS: ${{ secrets.RYUZA_KEY_ALIAS }}
+          RYUZA_KEY_PASSWORD: ${{ secrets.RYUZA_KEY_PASSWORD }}
+        run: |
+          if [ -n "$RYUZA_KEYSTORE_BASE64" ] && [ -n "$RYUZA_KEYSTORE_PASSWORD" ] && [ -n "$RYUZA_KEY_ALIAS" ] && [ -n "$RYUZA_KEY_PASSWORD" ]; then
+            echo "$RYUZA_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ryuza-release.jks"
+            test -s "$RUNNER_TEMP/ryuza-release.jks"
+            echo "RYUZA_RELEASE_STORE_FILE=$RUNNER_TEMP/ryuza-release.jks" >> "$GITHUB_ENV"
+            echo "RYUZA_SIGNING_READY=true" >> "$GITHUB_ENV"
+            echo "### Stable signing enabled" >> "$GITHUB_STEP_SUMMARY"
+            echo "Release APK will use the persistent keystore from GitHub Secrets." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "RYUZA_SIGNING_READY=false" >> "$GITHUB_ENV"
+            echo "### Debug signing fallback" >> "$GITHUB_STEP_SUMMARY"
+            echo "No complete release-signing secrets were found. A debug APK will be built. Debug APKs from different GitHub runners may have different certificates, so in-app update over an already installed build may be rejected. Configure all four RYUZA_* signing secrets for production updates." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Locate Android SDK manager
         shell: bash
         run: |
@@ -48,25 +71,50 @@ jobs:
           fi
 
       - name: Accept Android SDK licenses
-        shell: bash
         run: yes | sdkmanager --licenses || true
 
       - name: Install Android SDK packages
         run: sdkmanager --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Build debug APK
+      - name: Build signed release APK
+        if: env.RYUZA_SIGNING_READY == 'true'
+        env:
+          RYUZA_KEYSTORE_PASSWORD: ${{ secrets.RYUZA_KEYSTORE_PASSWORD }}
+          RYUZA_KEY_ALIAS: ${{ secrets.RYUZA_KEY_ALIAS }}
+          RYUZA_KEY_PASSWORD: ${{ secrets.RYUZA_KEY_PASSWORD }}
+        run: gradle --no-daemon assembleRelease
+
+      - name: Build debug APK (testing only)
+        if: env.RYUZA_SIGNING_READY != 'true'
         run: gradle --no-daemon assembleDebug
 
-      - name: Upload APK artifact
+      - name: Upload signed release APK
+        if: env.RYUZA_SIGNING_READY == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: RyuzaOfficialScript-debug-apk
+          name: RyuzaOfficialScript-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload debug APK
+        if: env.RYUZA_SIGNING_READY != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: RyuzaOfficialScript-debug-apk-testing-only
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish APK to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish signed APK to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') && env.RYUZA_SIGNING_READY == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: app/build/outputs/apk/release/app-release.apk
+          generate_release_notes: true
+
+      - name: Publish debug APK to GitHub Release (testing only)
+        if: startsWith(github.ref, 'refs/tags/v') && env.RYUZA_SIGNING_READY != 'true'
         uses: softprops/action-gh-release@v2
         with:
           files: app/build/outputs/apk/debug/app-debug.apk
