@@ -1,47 +1,35 @@
-# Ryuza Official Script v2.4.6
+# Ryuza Official Script — v2.4.9
 
-Package: `com.ryuzaofficialscriptml`  
-Version: `2.4.6` · Version Code: `46`
+Android app for Ryuza Official Script.
 
-## Update Center (recommended release flow)
-1. Build a new APK with a versionCode higher than the currently installed app.
-2. Publish the APK file itself as an asset in a public GitHub Release. Do not use the ZIP from Actions → Artifacts as the update URL.
-3. In Admin → Kontrol Aplikasi → Rilis & Update APK, set version name/code and release tag/asset name.
-4. Press **BUAT LINK OTOMATIS**, then **CEK LINK RELEASE**.
-5. Confirm the asset exists, then press **PUBLISH PENGATURAN UPDATE**.
-6. In the APK, open Pengaturan → **CEK PEMBARUAN TERBARU**.
+## Identitas aplikasi
+- Package: `com.ryuzaofficialscriptml`
+- Version: `2.4.9` (versionCode `49`)
+- Firebase project: `skinml-8871f`
 
-The app verifies APK file type, package ID, exact versionCode, optional SHA-256, and signing certificate before opening Android's installer.
+## Perubahan v2.4.9
+- Label tombol notifikasi versi diubah menjadi **UNDUH VERSI TERBARU**.
+- Tombol tersebut membuka Saluran WhatsApp Ryuza Official terlebih dahulu; aplikasi tidak mengunduh atau memasang APK secara otomatis.
+- Pemeriksaan versi terbaru dan `minSupportedVersionCode` dari Firebase `/appControl` tetap dipertahankan.
+- Admin tetap memiliki pengaturan versi minimum, pengelolaan serial key, pemantauan perangkat, total HP login, dan pengumuman.
+- Shizuku extractor hotfix tetap disertakan.
 
-## Signing is required for seamless updates
-All APK releases must use the same keystore. The GitHub workflow supports these repository secrets:
+## Publishing the new version notice
+Setelah rilis, atur `appControl/latestVersionCode` menjadi `49` dan `appControl/latestVersionName` menjadi `2.4.9`. Atur `minSupportedVersionCode` sesuai kebijakan; gunakan `0` untuk menonaktifkan batas wajib.
+
+## Penting untuk APK lama
+APK lama yang masih memiliki tombol **UNDUH & PERBARUI APLIKASI** (misalnya build yang memakai updater langsung v2.4.3) menyimpan teks dan tindakan tombol di dalam kode APK. Teks serta tujuan tombol pada binary lama tidak dapat diubah hanya melalui Firebase. Jangan mengganti field `updateUrl` milik updater lama dengan URL WhatsApp: updater tersebut menganggap `updateUrl` sebagai file APK dan akan gagal mengunduh halaman WhatsApp. Pengguna APK lama perlu memasang build yang sudah diperbarui ini terlebih dahulu agar tombol baru berlaku.
+
+Untuk memberi kabar pada APK lama yang mendukung `/appNotifications`, gunakan menu **Pengumuman** di Admin dan sertakan tautan Saluran WhatsApp dalam isi pesan. Dukungan klik langsung ke tautan bergantung pada kode APK lama tersebut.
+
+## Build official APK
+Gunakan GitHub Actions. Konfigurasikan repository secrets berikut dengan keystore permanen yang sama dengan APK terpasang:
 - `RYUZA_KEYSTORE_BASE64`
 - `RYUZA_KEYSTORE_PASSWORD`
 - `RYUZA_KEY_ALIAS`
 - `RYUZA_KEY_PASSWORD`
 
-Without all four secrets, the workflow creates a **debug/testing-only** APK. GitHub-hosted runners can generate different debug certificates, so that APK may not update an already installed build. For production, configure a permanent keystore once and keep it private in GitHub Secrets.
+Jangan memakai debug key baru untuk rilis produksi.
 
-## One-time keystore setup
-Run locally (do not upload the `.jks` file to the repository):
-
-```bash
-keytool -genkeypair -v -keystore ryuza-release.jks -alias ryuza-release -keyalg RSA -keysize 2048 -validity 10000
-```
-
-Encode the keystore as Base64 and save its output in GitHub Secrets as `RYUZA_KEYSTORE_BASE64`. On Windows PowerShell:
-
-```powershell
-[Convert]::ToBase64String([IO.File]::ReadAllBytes("ryuza-release.jks")) | Set-Clipboard
-```
-
-Store the keystore and passwords safely. Never lose the keystore; Android requires the same signing certificate for in-place updates. If the currently installed app was signed with a different temporary debug key, the first permanent-key release may require uninstalling that debug build once, then installing the permanent-key release and logging in again.
-
-See `CHANGELOG-v2.4.6.md` for this update.
-
-
-## Gunakan link Release yang sudah ada
-
-Link yang pernah diberikan untuk tag `12` dan asset `app-debug.apk` dapat dimasukkan di kolom **LINK DOWNLOAD APK**. Admin akan mengenali tag dan nama file secara otomatis saat link ditempel. Tekan **CEK LINK RELEASE** untuk memeriksa bahwa asset itu ada. Link ini hanya lolos pemeriksaan awal; APK tetap harus memiliki package `com.ryuzaofficialscriptml`, versionCode yang sama dengan angka Admin, versionCode lebih tinggi dari aplikasi terpasang, dan sertifikat yang sama.
-
-Untuk menerbitkan rilis berikutnya dengan cara paling mudah: buka GitHub → Releases → Draft a new release, pilih tag baru (misalnya `v2.4.6`), lalu Publish release. Workflow juga dipicu oleh event `release.published`, kemudian mengunggah APK dan checksum ke rilis tersebut.
+## Pengaturan versi minimum
+Buka Admin → **Versi Minimum**. Isi `latestVersionCode`, `latestVersionName`, dan `minSupportedVersionCode`, lalu simpan. Build yang lebih kecil dari batas minimum akan menampilkan pemberitahuan wajib update. Tombol **UNDUH VERSI TERBARU** membuka Saluran WhatsApp Ryuza Official. Nilai minimum `0` menonaktifkan kewajiban update.

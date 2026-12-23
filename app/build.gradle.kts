@@ -1,9 +1,74 @@
+import java.io.FileInputStream
+import java.security.KeyStore
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
 
 val releaseKeystorePath = System.getenv("RYUZA_RELEASE_STORE_FILE")
+
+// Derive the trusted signing certificate fingerprint from the same persistent
+// keystore used to sign the release APK. This prevents APK Editor repackages
+// (which must be re-signed with a different key) from spoofing version metadata.
+val officialSigningCertSha256 = run {
+    if (releaseKeystorePath.isNullOrBlank()) {
+        ""
+    } else {
+        val storeFile = file(releaseKeystorePath)
+        val storePassword = System.getenv("RYUZA_KEYSTORE_PASSWORD").orEmpty()
+        val keyAlias = System.getenv("RYUZA_KEY_ALIAS").orEmpty()
+        if (!storeFile.isFile || storePassword.isBlank() || keyAlias.isBlank()) {
+            ""
+        } else {
+            try {
+                val keyStore = KeyStore.getInstance("JKS")
+                FileInputStream(storeFile).use { keyStore.load(it, storePassword.toCharArray()) }
+                val certificate = keyStore.getCertificate(keyAlias)
+                    ?: throw GradleException("No certificate found for RYUZA_KEY_ALIAS in release keystore.")
+                MessageDigest.getInstance("SHA-256")
+                    .digest(certificate.encoded)
+                    .joinToString("") { byte -> "%02X".format(byte.toInt() and 0xff) }
+            } catch (error: Exception) {
+                throw GradleException("Unable to read the official Ryuza signing certificate from the release keystore.", error)
+            }
+        }
+    }
+}
+
+// Never allow an official release variant to silently fall back to the runner's
+// temporary debug certificate. GitHub Actions supplies these values from the
+// persistent repository secrets; local release builds must do the same.
+val verifyReleaseSigning = tasks.register("verifyReleaseSigning") {
+    group = "verification"
+    description = "Requires the persistent Ryuza release keystore for release builds."
+    doLast {
+        val requiredEnv = listOf(
+            "RYUZA_RELEASE_STORE_FILE",
+            "RYUZA_KEYSTORE_PASSWORD",
+            "RYUZA_KEY_ALIAS",
+            "RYUZA_KEY_PASSWORD"
+        )
+        val missing = requiredEnv.filter { System.getenv(it).isNullOrBlank() }
+        if (missing.isNotEmpty()) {
+            throw GradleException(
+                "Release APK signing is blocked. Missing environment values: ${missing.joinToString()}. " +
+                    "Use the same persistent RYUZA keystore for every official build."
+            )
+        }
+        val store = file(requireNotNull(releaseKeystorePath))
+        if (!store.isFile || store.length() == 0L) {
+            throw GradleException("Release keystore file is missing or empty: ${store.absolutePath}")
+        }
+    }
+}
+
+tasks.configureEach {
+    if (name == "preReleaseBuild") {
+        dependsOn(verifyReleaseSigning)
+    }
+}
 
 // GitHub repositories updated by uploading files over an existing checkout can
 // retain deleted JPG assets. Run this cleanup from Gradle itself so it also
@@ -138,6 +203,7 @@ android {
     }
     buildTypes {
         getByName("release") {
+            buildConfigField("String", "OFFICIAL_SIGNING_CERT_SHA256", "\"$officialSigningCertSha256\"")
             isMinifyEnabled = false
             signingConfig = if (releaseKeystorePath.isNullOrBlank()) {
                 signingConfigs.getByName("debug")
@@ -148,6 +214,7 @@ android {
     }
     buildFeatures {
         aidl = true
+        buildConfig = true
     }
     namespace = "com.ryuzaofficialscriptml"
     compileSdk = 36
@@ -160,8 +227,9 @@ android {
         applicationId = "com.ryuzaofficialscriptml"
         minSdk = 26
         targetSdk = 36
-        versionCode = 46
-        versionName = "2.4.6"
+        buildConfigField("String", "OFFICIAL_SIGNING_CERT_SHA256", "\"\"")
+        versionCode = 50
+        versionName = "2.5.0"
     }
 }
 
