@@ -37,3 +37,8 @@ Jika Actions melaporkan `Missing GitHub Actions secret: RYUZA_SIGNING_BUNDLE`, p
 - UserService bind timeout extended from 12 to 30 seconds for slower devices.
 - Binder health handshake timeout extended from 4 to 8 seconds.
 - Automatic reconnect now retries up to 3 times with a longer shutdown gap between retries.
+
+
+## Script install activity (v2.5.4)
+
+After a successful extraction/install, the app sends the ZIP file name and timestamp to `/scriptInstallEvents/{licenseUid}/{eventId}`. The Admin dashboard (`admiserial-live-stats.html`) displays the events live. Deploy the included `Ryuza-Realtime-Database-Rules-v2.5.4.json` to enable the restricted event path. The event payload intentionally excludes file contents, storage path, and raw serial key.
