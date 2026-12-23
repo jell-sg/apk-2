@@ -9,3 +9,4 @@
 - Existing serial-key, Firebase, package name, and release-signing checks are retained.
 
 Build: 51 · Package: `com.ryuzaofficialscriptml`
+- Fixed Kotlin compilation failure caused by referencing the non-public `android.R.id.alertTitle`; the dialog title is now resolved dynamically at runtime.

@@ -400,9 +400,14 @@ class MainActivity : Activity() {
                     minHeight = dp(42)
                 }
             }
-            window.decorView.findViewById<TextView>(android.R.id.alertTitle)?.apply {
-                setTextColor(Color.rgb(248, 249, 255))
-                typeface = Typeface.DEFAULT_BOLD
+            // Resolve the framework alert title id dynamically: android.R.id.alertTitle
+            // is hidden from some compile SDK stubs and can fail Kotlin compilation.
+            val alertTitleId = window.context.resources.getIdentifier("alertTitle", "id", "android")
+            if (alertTitleId != 0) {
+                window.decorView.findViewById<TextView>(alertTitleId)?.apply {
+                    setTextColor(Color.rgb(248, 249, 255))
+                    typeface = Typeface.DEFAULT_BOLD
+                }
             }
         }
 
