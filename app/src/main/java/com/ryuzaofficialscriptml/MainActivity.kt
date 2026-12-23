@@ -240,8 +240,9 @@ class MainActivity : Activity() {
 
     private val bindTimeout: Runnable = Runnable {
         if (isBinding && extractService == null) {
+            Log.w("RyuzaShizuku", "Extractor UserService did not connect within 30 seconds; starting bounded recovery.")
             recoverExtractorService(
-                "Server Shizuku aktif, tetapi layanan extractor tidak memberi respons saat proses penghubungan.",
+                "Server Shizuku aktif, tetapi layanan extractor belum selesai terhubung dalam 30 detik.",
                 allowAutoRetry = true
             )
         }
@@ -324,8 +325,8 @@ class MainActivity : Activity() {
             .daemon(false)
             .processNameSuffix("ryuza_extract")
             .debuggable(false)
-            // Increment UserService version so Shizuku discards any stale or unresponsive v25 process.
-            .version(26)
+            // Increment UserService version so Shizuku recreates any stale or unresponsive v26 process.
+            .version(27)
     }
 
     /**
@@ -3664,11 +3665,11 @@ class MainActivity : Activity() {
         val timeout = Runnable {
             if (token == extractorHealthCheckToken && extractorHealthCheckInProgress) {
                 extractorHealthCheckInProgress = false
-                recoverExtractorService("Layanan extractor tidak merespons pemeriksaan kesehatan selama 4 detik.", allowAutoRetry = true)
+                recoverExtractorService("Layanan extractor tidak merespons pemeriksaan kesehatan selama 8 detik.", allowAutoRetry = true)
             }
         }
         extractorHealthTimeout = timeout
-        mainHandler.postDelayed(timeout, 4_000L)
+        mainHandler.postDelayed(timeout, 8_000L)
 
         try {
             extractorHealthExecutor.execute {
@@ -3717,7 +3718,7 @@ class MainActivity : Activity() {
             Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
         } catch (_: Exception) { false }
         val canRetry = allowAutoRetry && !isFinishing && !isDestroyed &&
-            extractorReconnectAttempts < 2 && shizukuReadyForRetry
+            extractorReconnectAttempts < 3 && shizukuReadyForRetry
         val attempt = if (canRetry) {
             extractorReconnectAttempts++
             extractorReconnectScheduled = true
@@ -3731,12 +3732,12 @@ class MainActivity : Activity() {
         }
 
         if (canRetry) {
-            setStatus("Layanan extractor bermasalah • mencoba ulang ($attempt/2)…", true)
+            setStatus("Layanan extractor bermasalah • mencoba ulang ($attempt/3)…", true)
             mainHandler.postDelayed({
                 extractorReconnectScheduled = false
                 if (!isFinishing && !isDestroyed && Shizuku.pingBinder()) bindExtractService()
                 else setStatus("Server Shizuku terputus. Aktifkan kembali Shizuku lalu tekan HUBUNGKAN ULANG.", false)
-            }, 850L)
+            }, 1_800L)
         } else {
             extractorReconnectScheduled = false
             setStatus("$reason Tekan HUBUNGKAN ULANG atau periksa izin Ryuza di Shizuku.", false)
@@ -3770,7 +3771,7 @@ class MainActivity : Activity() {
             mainHandler.postDelayed({
                 extractorReconnectScheduled = false
                 if (!isFinishing && !isDestroyed) bindExtractService()
-            }, 650L)
+            }, 1_500L)
         } else {
             extractorReconnectScheduled = false
             checkShizuku()
@@ -3825,7 +3826,8 @@ class MainActivity : Activity() {
             setStatus("Shizuku aktif • memulai layanan extractor baru…", true)
             mainHandler.removeCallbacks(bindTimeout)
             Shizuku.bindUserService(serviceArgs, serviceConnection)
-            mainHandler.postDelayed(bindTimeout, 12_000L)
+            Log.d("RyuzaShizuku", "Requested extractor UserService v27; bind timeout is 30 seconds.")
+            mainHandler.postDelayed(bindTimeout, 30_000L)
         } catch (e: Exception) {
             isBinding = false
             mainHandler.removeCallbacks(bindTimeout)
