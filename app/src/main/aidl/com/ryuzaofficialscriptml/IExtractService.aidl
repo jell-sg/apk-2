@@ -9,5 +9,6 @@ interface IExtractService {
     String preview(in ParcelFileDescriptor zipFd, String destination, String selectedCategories) = 3;
     String listDownloadZipFiles(String directoryPath) = 4;
     ParcelFileDescriptor openDownloadZip(String filePath) = 5;
+    boolean ping() = 6;
     void destroy() = 16777114;
 }

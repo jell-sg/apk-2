@@ -40,6 +40,7 @@ import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.TransitionDrawable
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
 import android.view.HapticFeedbackConstants
@@ -191,6 +192,14 @@ class MainActivity : Activity() {
     private var progressIllustrationRunnable: Runnable? = null
     private var progressIllustrationFrameIndex = 0
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val extractorHealthExecutor = Executors.newCachedThreadPool()
+    @Volatile private var extractorHealthCheckInProgress = false
+    @Volatile private var extractorHealthCheckToken = 0
+    private var extractorHealthTimeout: Runnable? = null
+    private var extractorReconnectAttempts = 0
+    private var extractorReconnectScheduled = false
+    private val homeMotionTargets = mutableListOf<View>()
+    private val homeMotionAnimators = mutableListOf<ValueAnimator>()
     private var selectedPage = 0
     private val pageViews = mutableListOf<View>()
     private val navItems = mutableListOf<LinearLayout>()
@@ -231,11 +240,10 @@ class MainActivity : Activity() {
 
     private val bindTimeout: Runnable = Runnable {
         if (isBinding && extractService == null) {
-            isBinding = false
-            try { Shizuku.unbindUserService(serviceArgs, serviceConnection, true) } catch (_: Exception) { }
-            setStatus("Server Shizuku aktif, tetapi extractor tidak merespons. Layanan lama dibersihkan; tekan CEK / HUBUNGKAN SHIZUKU untuk mencoba lagi.", false)
-            restoreScannerControls()
-            Toast.makeText(this, "Extractor timeout. Coba hubungkan ulang Shizuku.", Toast.LENGTH_LONG).show()
+            recoverExtractorService(
+                "Server Shizuku aktif, tetapi layanan extractor tidak memberi respons saat proses penghubungan.",
+                allowAutoRetry = true
+            )
         }
     }
     private val binderReceivedListener: Shizuku.OnBinderReceivedListener = Shizuku.OnBinderReceivedListener {
@@ -245,6 +253,10 @@ class MainActivity : Activity() {
         extractService = null
         isBinding = false
         permissionRequestInFlight = false
+        extractorHealthCheckToken++
+        extractorHealthCheckInProgress = false
+        extractorHealthTimeout?.let { mainHandler.removeCallbacks(it) }
+        extractorHealthTimeout = null
         mainHandler.removeCallbacks(bindTimeout)
         if (::statusText.isInitialized) {
             setStatus("Server Shizuku terputus. Aktifkan kembali Shizuku.", false)
@@ -273,47 +285,35 @@ class MainActivity : Activity() {
                 isBinding = false
                 mainHandler.removeCallbacks(bindTimeout)
                 runOnUiThread {
-                    setStatus("Layanan extractor Shizuku gagal dimulai (binder kosong). Coba hubungkan ulang.", false)
-                    restoreScannerControls()
+                    recoverExtractorService("Layanan extractor Shizuku gagal dimulai karena binder kosong.", allowAutoRetry = true)
                 }
                 return
             }
             extractService = remote
             isBinding = false
+            extractorReconnectScheduled = false
             mainHandler.removeCallbacks(bindTimeout)
             runOnUiThread {
-                setStatus("Shizuku aktif • layanan extractor siap", true)
-                runPendingShizukuActions()
+                setStatus("Shizuku aktif • memeriksa respons layanan extractor…", true)
+                verifyExtractorHealth(remote)
             }
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
-            extractService = null
-            isBinding = false
-            mainHandler.removeCallbacks(bindTimeout)
             runOnUiThread {
-                setStatus("Layanan extractor Shizuku terputus. Tekan Hubungkan Ulang.", false)
-                restoreScannerControls()
+                recoverExtractorService("Layanan extractor Shizuku terputus.", allowAutoRetry = true)
             }
         }
 
         override fun onBindingDied(name: ComponentName?) {
-            extractService = null
-            isBinding = false
-            mainHandler.removeCallbacks(bindTimeout)
             runOnUiThread {
-                setStatus("Binding Shizuku mati. Hubungkan ulang layanan extractor.", false)
-                restoreScannerControls()
+                recoverExtractorService("Binding Shizuku mati.", allowAutoRetry = true)
             }
         }
 
         override fun onNullBinding(name: ComponentName?) {
-            extractService = null
-            isBinding = false
-            mainHandler.removeCallbacks(bindTimeout)
             runOnUiThread {
-                setStatus("Shizuku mengembalikan binder kosong. Periksa instalasi APK.", false)
-                restoreScannerControls()
+                recoverExtractorService("Shizuku mengembalikan binder kosong.", allowAutoRetry = true)
             }
         }
     }
@@ -324,8 +324,8 @@ class MainActivity : Activity() {
             .daemon(false)
             .processNameSuffix("ryuza_extract")
             .debuggable(false)
-            // Increment UserService version so Shizuku discards any stale v24 process.
-            .version(25)
+            // Increment UserService version so Shizuku discards any stale or unresponsive v25 process.
+            .version(26)
     }
 
     /**
@@ -366,8 +366,65 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Shared premium presentation for every modal: softened dim, rounded surface, and a calm entrance. */
+    private fun presentPremiumDialog(
+        dialog: Dialog,
+        panel: View? = null,
+        widthDp: Int = 400,
+        heightPx: Int = -2,
+        dimAmount: Float = 0.72f,
+        gravity: Int = Gravity.CENTER,
+        animate: Boolean = true
+    ) {
+        dialog.show()
+        val window = dialog.window ?: return
+        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        window.setDimAmount(dimAmount)
+        window.attributes = window.attributes.apply { this.gravity = gravity }
+        val availableWidth = (resources.displayMetrics.widthPixels - dp(28)).coerceAtLeast(dp(260))
+        window.setLayout(minOf(dp(widthDp), availableWidth), heightPx)
+        applyImmersiveToWindow(window)
+
+        if (dialog is AlertDialog) {
+            intArrayOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL)
+                .forEachIndexed { index, buttonType ->
+                dialog.getButton(buttonType)?.apply {
+                    isAllCaps = false
+                    textSize = 11f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(if (index == 0) Color.rgb(245, 246, 255) else Color.rgb(196, 207, 229))
+                    background = if (index == 0) GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                        intArrayOf(Color.rgb(111, 88, 246), Color.rgb(158, 82, 225))).apply { cornerRadius = dp(13).toFloat() }
+                    else rounded(Color.rgb(39, 48, 72), 13).apply { setStroke(dp(1), Color.rgb(70, 82, 113)) }
+                    minHeight = dp(42)
+                }
+            }
+            window.decorView.findViewById<TextView>(android.R.id.alertTitle)?.apply {
+                setTextColor(Color.rgb(248, 249, 255))
+                typeface = Typeface.DEFAULT_BOLD
+            }
+        }
+
+        if (animate) {
+            val surface = panel ?: run {
+                val content = window.decorView.findViewById<ViewGroup>(android.R.id.content)
+                content?.getChildAt(0)
+            }
+            surface?.let {
+                it.animate().cancel()
+                it.alpha = 0f
+                it.scaleX = 0.96f
+                it.scaleY = 0.96f
+                it.translationY = dp(10).toFloat()
+                it.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+                    .setDuration(245L).setInterpolator(DecelerateInterpolator()).start()
+            }
+        }
+    }
+
     private fun showUntrustedInstallDialog() {
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle("APLIKASI TIDAK RESMI")
             .setMessage(
                 "Tanda tangan APK tidak cocok dengan versi resmi Ryuza Official.\n\n" +
@@ -381,8 +438,10 @@ class MainActivity : Activity() {
                 finishAffinity()
             }
             .setNegativeButton("TUTUP") { _, _ -> finishAffinity() }
-            .setCancelable(false)
-            .show()
+            .create()
+        dialog.setCancelable(false)
+        dialog.setCanceledOnTouchOutside(false)
+        presentPremiumDialog(dialog, widthDp = 370, dimAmount = 0.82f)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -418,7 +477,10 @@ class MainActivity : Activity() {
         Shizuku.removeBinderReceivedListener(binderReceivedListener)
         Shizuku.removeBinderDeadListener(binderDeadListener)
         mainHandler.removeCallbacks(bindTimeout)
+        extractorHealthTimeout?.let { mainHandler.removeCallbacks(it) }
+        extractorHealthCheckToken++
         try { Shizuku.unbindUserService(serviceArgs, serviceConnection, false) } catch (_: Exception) { }
+        try { extractorHealthExecutor.shutdownNow() } catch (_: Exception) { }
         try { presenceExecutor.shutdown() } catch (_: Exception) { }
         super.onDestroy()
     }
@@ -810,7 +872,7 @@ class MainActivity : Activity() {
         val shown = dialog.create()
         shown.setCancelable(!mandatory)
         shown.setCanceledOnTouchOutside(!mandatory)
-        shown.show()
+        presentPremiumDialog(shown, widthDp = 390, dimAmount = 0.78f)
     }
 
     /**
@@ -1213,6 +1275,9 @@ class MainActivity : Activity() {
         stopHomeLogoAnimations()
         pageViews.clear()
         navItems.clear()
+        homeMotionAnimators.forEach { it.cancel() }
+        homeMotionAnimators.clear()
+        homeMotionTargets.clear()
         homeLogoImage = null
         homeLogoRing = null
         window.statusBarColor = Color.rgb(8, 11, 25)
@@ -1334,7 +1399,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(16), 0, dp(10))
         }
         edition.addView(pill("NEBULA CONTROL CENTER", Color.rgb(45, 36, 91), Color.rgb(211, 199, 255)))
-        edition.addView(label("  •  V2.4.8", 8f, Color.rgb(123, 146, 187), true))
+        edition.addView(label("  •  V2.5.1", 8f, Color.rgb(123, 146, 187), true))
         content.addView(edition)
 
         val hero = LinearLayout(this).apply {
@@ -1367,6 +1432,7 @@ class MainActivity : Activity() {
             if (zipUri == null) chooseZip()
         }.apply { textSize = 10.5f; minHeight = dp(47) }
         heroActions.addView(startButton, LinearLayout.LayoutParams(0, dp(47), 1f).apply { marginEnd = dp(6) })
+        registerHomeIdleMotion(startButton, 0L, 1.0f)
         val catalogButton = makeSecondaryButton("KATALOG") { selectPage(1) }.apply {
             minHeight = dp(47); textSize = 10f
             background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
@@ -1375,6 +1441,7 @@ class MainActivity : Activity() {
             }
         }
         heroActions.addView(catalogButton, LinearLayout.LayoutParams(dp(112), dp(47)).apply { marginStart = dp(6) })
+        registerHomeIdleMotion(catalogButton, 260L, 0.85f)
         hero.addView(heroActions, params(top = 16))
         val targetLine = label("TARGET INSTALL  •  MOBILE LEGENDS / ASSETS", 8f, Color.rgb(190, 204, 238), true).apply {
             letterSpacing = 0.045f; setPadding(0, dp(13), 0, 0)
@@ -1410,7 +1477,22 @@ class MainActivity : Activity() {
         statusText = label("Memeriksa koneksi Shizuku…", 12f, Color.rgb(229, 235, 250), true).apply { setPadding(0, dp(3), 0, 0); maxLines = 2 }
         statusCopy.addView(statusText)
         statusRow.addView(statusCopy, LinearLayout.LayoutParams(0, -2, 1f))
-        statusRow.addView(pill("DETAIL", Color.rgb(39, 51, 82), Color.rgb(187, 202, 232)))
+        val reconnectChip = TextView(this).apply {
+            text = "↻  HUBUNGKAN ULANG"
+            textSize = 8f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(207, 198, 255))
+            background = rounded(Color.rgb(43, 43, 83), 12).apply {
+                setStroke(dp(1), Color.rgb(104, 94, 166))
+            }
+            setPadding(dp(9), dp(8), dp(9), dp(8))
+            isClickable = true
+            isFocusable = true
+        }
+        reconnectChip.setOnClickListener { tapFeedback(reconnectChip); reconnectExtractor() }
+        registerHomeIdleMotion(reconnectChip, 380L, 0.9f)
+        statusRow.addView(reconnectChip)
         statusCard.addView(statusRow)
         presenceStatusText = label("Firebase: menunggu status online…", 9f, Color.rgb(153, 171, 204), false).apply {
             setPadding(dp(2), dp(11), 0, 0); maxLines = 2
@@ -1515,6 +1597,7 @@ class MainActivity : Activity() {
             setPadding(dp(9), dp(7), dp(9), dp(7))
         }
         iconRow.addView(iconBadge)
+        registerHomeIdleMotion(iconBadge, (homeMotionTargets.size * 95L), 1.25f)
         iconRow.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         iconRow.addView(label("↗", 15f, Color.rgb(130, 149, 184), true))
         tile.addView(iconRow)
@@ -1528,41 +1611,73 @@ class MainActivity : Activity() {
             false
         }
         tile.setOnClickListener { tapFeedback(tile); action() }
+        registerHomeIdleMotion(tile, (homeMotionTargets.size * 115L), 0.72f)
         return tile
     }
 
-    private fun startHomeLogoAnimations() {
-        val avatar = homeLogoImage ?: return
-        val ring = homeLogoRing ?: return
-        if (logoFloatAnimator?.isRunning == true || logoPulseAnimator?.isRunning == true) return
+    private fun registerHomeIdleMotion(view: View, delayMs: Long = 0L, strength: Float = 1f) {
+        if (!homeMotionTargets.contains(view)) homeMotionTargets.add(view)
+        view.tag = "ryuza_home_motion:${delayMs}:${strength}"
+    }
 
-        logoFloatAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 3600L
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = LinearInterpolator()
-            addUpdateListener { animator ->
-                val phase = (animator.animatedFraction * Math.PI * 2.0)
-                val wave = kotlin.math.sin(phase).toFloat()
-                avatar.translationY = wave * dp(3).toFloat()
-                avatar.rotation = wave * 1.15f
-                val scale = 1f + (kotlin.math.cos(phase).toFloat() * 0.012f)
-                avatar.scaleX = scale
-                avatar.scaleY = scale
+    private fun startHomeLogoAnimations() {
+        val avatar = homeLogoImage
+        val ring = homeLogoRing
+        if (avatar != null && ring != null && logoFloatAnimator?.isRunning != true) {
+            logoFloatAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 3600L
+                repeatCount = ValueAnimator.INFINITE
+                interpolator = LinearInterpolator()
+                addUpdateListener { animator ->
+                    val phase = (animator.animatedFraction * Math.PI * 2.0)
+                    val wave = kotlin.math.sin(phase).toFloat()
+                    avatar.translationY = wave * dp(3).toFloat()
+                    avatar.rotation = wave * 1.15f
+                    val scale = 1f + (kotlin.math.cos(phase).toFloat() * 0.012f)
+                    avatar.scaleX = scale
+                    avatar.scaleY = scale
+                }
+                start()
             }
-            start()
+            logoPulseAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 2500L
+                repeatCount = ValueAnimator.INFINITE
+                interpolator = LinearInterpolator()
+                addUpdateListener { animator ->
+                    val progress = animator.animatedFraction
+                    val scale = 0.91f + (0.20f * progress)
+                    ring.scaleX = scale
+                    ring.scaleY = scale
+                    ring.alpha = 0.68f * (1f - progress)
+                }
+                start()
+            }
         }
-        logoPulseAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 2500L
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = LinearInterpolator()
-            addUpdateListener { animator ->
-                val progress = animator.animatedFraction
-                val scale = 0.91f + (0.20f * progress)
-                ring.scaleX = scale
-                ring.scaleY = scale
-                ring.alpha = 0.68f * (1f - progress)
+
+        if (homeMotionAnimators.any { it.isRunning }) return
+        homeMotionAnimators.clear()
+        homeMotionTargets.forEachIndexed { index, target ->
+            val config = target.tag as? String ?: "ryuza_home_motion:0:1"
+            val parts = config.split(':')
+            val delay = parts.getOrNull(1)?.toLongOrNull() ?: (index * 110L)
+            val strength = parts.getOrNull(2)?.toFloatOrNull() ?: 1f
+            val baselineY = target.translationY
+            val baselineAlpha = target.alpha
+            val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = (2100L + (index % 3) * 260L)
+                startDelay = delay
+                repeatCount = ValueAnimator.INFINITE
+                interpolator = LinearInterpolator()
+                addUpdateListener { value ->
+                    if (!target.isAttachedToWindow || selectedPage != 0 || !activityInForeground) return@addUpdateListener
+                    val phase = value.animatedFraction * Math.PI * 2.0
+                    val wave = kotlin.math.sin(phase).toFloat()
+                    target.translationY = baselineY + wave * dp(1).toFloat() * strength
+                    target.alpha = (baselineAlpha * (0.965f + 0.035f * ((wave + 1f) / 2f))).coerceIn(0.90f, 1f)
+                }
+                start()
             }
-            start()
+            homeMotionAnimators.add(animator)
         }
     }
 
@@ -1581,6 +1696,13 @@ class MainActivity : Activity() {
             scaleX = 1f
             scaleY = 1f
             alpha = 0.62f
+        }
+        homeMotionAnimators.forEach { it.cancel() }
+        homeMotionAnimators.clear()
+        homeMotionTargets.forEach { target ->
+            target.animate().cancel()
+            target.translationY = 0f
+            target.alpha = 1f
         }
     }
 
@@ -1867,6 +1989,7 @@ class MainActivity : Activity() {
 
         Thread {
             var scanError: String? = null
+            var scanTransportFailure = false
             val found = mutableListOf<DownloadZipItem>()
             try {
                 val result = JSONObject(service.listDownloadZipFiles(downloadDirectoryPath))
@@ -1884,7 +2007,8 @@ class MainActivity : Activity() {
                     ))
                 }
             } catch (error: Exception) {
-                scanError = error.message ?: "Gagal memindai folder Download"
+                scanError = error.message ?: error.javaClass.simpleName.ifBlank { "Gagal memindai folder Download" }
+                scanTransportFailure = isExtractorTransportFailure(error)
             }
 
             runOnUiThread {
@@ -1892,6 +2016,9 @@ class MainActivity : Activity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 list.removeAllViews()
                 if (scanError != null) {
+                    if (scanTransportFailure || scanError!!.lowercase(Locale.ROOT).let { it.contains("binder") || it.contains("dead object") || it.contains("transaction failed") || it.contains("not responding") }) {
+                        recoverExtractorService("Layanan extractor berhenti merespons saat memindai Download.", true)
+                    }
                     downloadScanStatusText?.text = "Pemindaian Download gagal. Periksa status Shizuku."
                     list.addView(label(scanError!!, 10f, Color.rgb(255, 153, 153), false).apply { setPadding(0, dp(5), 0, dp(5)) })
                     list.addView(catalogMiniButton("HUBUNGKAN ULANG SHIZUKU", false) { checkShizuku() }, params(top = 6))
@@ -2300,13 +2427,7 @@ class MainActivity : Activity() {
         dialog.setContentView(panel)
         dialog.setCancelable(true)
         dialog.setOnCancelListener { panel.animate().cancel() }
-        dialog.show()
-        dialog.window?.apply {
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            attributes = attributes.apply { dimAmount = 0.62f; gravity = Gravity.BOTTOM }
-            setLayout(minOf(dp(440), resources.displayMetrics.widthPixels - dp(24)), -2)
-        }
+        presentPremiumDialog(dialog, panel, widthDp = 440, dimAmount = 0.68f, gravity = Gravity.BOTTOM, animate = false)
         panel.alpha = 0f
         panel.translationY = dp(34).toFloat()
         panel.scaleX = 0.985f
@@ -2437,9 +2558,10 @@ class MainActivity : Activity() {
 
     private fun openCatalogDownloadDialog(skin: CatalogSkin, option: CatalogOption) {
         if (option.url.isBlank()) {
-            AlertDialog.Builder(this).setTitle("Link belum tersedia")
+            val unavailable = AlertDialog.Builder(this).setTitle("Link belum tersedia")
                 .setMessage("Link ${option.name} untuk ${skin.title} belum tersedia. Coba pilihan replace lainnya.")
-                .setPositiveButton("TUTUP", null).show()
+                .setPositiveButton("TUTUP", null).create()
+            presentPremiumDialog(unavailable, widthDp = 370, dimAmount = 0.72f)
             return
         }
         var chooserDialog: AlertDialog? = null
@@ -2464,9 +2586,7 @@ class MainActivity : Activity() {
             showVipOrderDialog(skin.title)
         }, params(top = 9))
         chooserDialog = AlertDialog.Builder(this).setView(panel).create()
-        chooserDialog?.show(); chooserDialog?.window?.setBackgroundDrawableResource(android.R.color.transparent)
-        chooserDialog?.window?.setLayout(minOf(dp(430), resources.displayMetrics.widthPixels - dp(28)), -2)
-        applyImmersiveToWindow(chooserDialog?.window)
+        chooserDialog?.let { presentPremiumDialog(it, panel, widthDp = 430, dimAmount = 0.72f) }
     }
 
     private fun showCatalogPaymentDialog(skin: CatalogSkin, option: CatalogOption) {
@@ -2493,9 +2613,7 @@ class MainActivity : Activity() {
         panel.addView(makeSecondaryButton("TUTUP") { }, params(top = 8))
         val dialog = AlertDialog.Builder(this).setView(panel).create()
         panel.getChildAt(panel.childCount - 1).setOnClickListener { dialog.dismiss() }
-        dialog.show(); dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-        dialog.window?.setLayout(minOf(dp(390), resources.displayMetrics.widthPixels - dp(24)), -2)
-        applyImmersiveToWindow(dialog.window)
+        presentPremiumDialog(dialog, panel, widthDp = 390, dimAmount = 0.76f)
     }
 
     private fun showVipOrderDialog(prefillSkin: String) {
@@ -2531,9 +2649,11 @@ class MainActivity : Activity() {
         }, params(top = 10))
         val scroll = ScrollView(this).apply { isFillViewport = true; addView(panel) }
         val dialog = AlertDialog.Builder(this).setView(scroll).create()
-        dialog.show(); dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-        dialog.window?.setLayout(minOf(dp(430), resources.displayMetrics.widthPixels - dp(24)), minOf(resources.displayMetrics.heightPixels - dp(50), dp(680)))
-        applyImmersiveToWindow(dialog.window)
+        presentPremiumDialog(
+            dialog, scroll, widthDp = 430,
+            heightPx = minOf(resources.displayMetrics.heightPixels - dp(50), dp(680)),
+            dimAmount = 0.76f
+        )
     }
 
     private fun addCatalogDownloadCount(id: String) {
@@ -2639,7 +2759,7 @@ class MainActivity : Activity() {
         supportCard.addView(sectionTitle("TENTANG & DUKUNGAN"))
         supportCard.addView(label("Terima kasih sudah menggunakan Ryuza Official.", 11f, Color.rgb(175, 187, 213), false).apply { setPadding(0, dp(9), 0, dp(10)) })
         supportCard.addView(makeSecondaryButton("♡   Dukung Ryuza Official") { showSupportDialog() })
-        supportCard.addView(label("RYUZA OFFICIAL  •  NEBULA STUDIO  •  v2.4.8", 9f, Color.rgb(139, 151, 190), true).apply {
+        supportCard.addView(label("RYUZA OFFICIAL  •  NEBULA STUDIO  •  v2.5.1", 9f, Color.rgb(139, 151, 190), true).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(15), 0, 0)
         })
         content.addView(supportCard, params(top = 12))
@@ -2822,6 +2942,7 @@ class MainActivity : Activity() {
                     else showAnimatedResultPopup(false, "VALIDASI ZIP GAGAL", "Ryuza tidak dapat menyelesaikan pemeriksaan arsip.", message)
                     scanButton.isEnabled = true
                     setStatus("Validasi ZIP gagal", false)
+                    if (isExtractorTransportFailure(e)) recoverExtractorService("Layanan extractor berhenti merespons saat memindai ZIP.", true)
                     runPendingShizukuActions()
                 }
             } finally { try { pfd?.close() } catch (_: Exception) { } }
@@ -2922,6 +3043,7 @@ class MainActivity : Activity() {
                     extractButton.isEnabled = selectedFolders.isNotEmpty() && !isExtracting
                     storageStatusText.text = "Storage Checker gagal: $message"
                     setStatus("Preview ekstraksi gagal", false)
+                    if (isExtractorTransportFailure(e)) recoverExtractorService("Layanan extractor berhenti merespons saat menyiapkan preview.", true)
                     addError("Preview / Storage Checker", message)
                     if (isLikelyZipReadError(message)) showZipRepairInstructions(message)
                     else showAnimatedResultPopup(false, "PEMERIKSAAN GAGAL", "Ryuza tidak dapat menyiapkan preview pemasangan script.", message)
@@ -3113,12 +3235,8 @@ class MainActivity : Activity() {
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         dialog.window?.setDimAmount(0.68f)
-        dialog.show()
-        val width = minOf(dp(430), resources.displayMetrics.widthPixels - dp(28))
         val height = minOf((resources.displayMetrics.heightPixels * 0.84f).toInt(), dp(680))
-        dialog.window?.setLayout(width, height)
-        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        applyImmersiveToWindow(dialog.window)
+        presentPremiumDialog(dialog, panel, widthDp = 430, heightPx = height, dimAmount = 0.74f, animate = false)
         panel.alpha = 0.94f
         panel.scaleX = 0.97f
         panel.scaleY = 0.97f
@@ -3286,13 +3404,7 @@ class MainActivity : Activity() {
         }
         panel.addView(foot)
         dialog.setContentView(panel)
-        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-        dialog.window?.setDimAmount(0.72f)
-        dialog.show()
-        dialog.window?.setLayout(minOf(dp(370), resources.displayMetrics.widthPixels - dp(38)), -2)
-        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        applyImmersiveToWindow(dialog.window)
+        presentPremiumDialog(dialog, panel, widthDp = 370, dimAmount = 0.76f, animate = false)
 
         progressDialog = dialog
         progressPopupBar = bar
@@ -3438,6 +3550,7 @@ class MainActivity : Activity() {
                     progressText.text = "Ekstraksi gagal: $message"
                     finishExtractionProgressPopup(false, message)
                     setStatus("Ekstraksi gagal", false)
+                    if (isExtractorTransportFailure(e)) recoverExtractorService("Layanan extractor terputus saat ekstraksi. Periksa folder assets sebelum mencoba ulang.", true)
                     addError("Ekstraksi", message)
                     if (!isLikelyZipReadError(message)) showFinishedNotification("Ekstraksi gagal", message)
                     isExtracting = false
@@ -3507,6 +3620,15 @@ class MainActivity : Activity() {
         } catch (_: Exception) { null } finally { cursor?.close() }
     }
 
+    private fun isExtractorTransportFailure(error: Throwable): Boolean {
+        val type = error.javaClass.name.lowercase(Locale.ROOT)
+        val message = (error.message ?: "").lowercase(Locale.ROOT)
+        return type.contains("deadobject") || type.contains("remoteexception") ||
+            message.contains("binder has died") || message.contains("dead object") ||
+            message.contains("transaction failed") || message.contains("service not responding") ||
+            message.contains("extractor tidak merespons") || message.contains("binder transaction")
+    }
+
     private fun runPendingShizukuActions() {
         when {
             pendingExtraction -> {
@@ -3529,12 +3651,137 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun verifyExtractorHealth(remote: IExtractService) {
+        if (extractorHealthCheckInProgress) return
+        extractorHealthCheckInProgress = true
+        val token = ++extractorHealthCheckToken
+        extractorHealthTimeout?.let { mainHandler.removeCallbacks(it) }
+        val timeout = Runnable {
+            if (token == extractorHealthCheckToken && extractorHealthCheckInProgress) {
+                extractorHealthCheckInProgress = false
+                recoverExtractorService("Layanan extractor tidak merespons pemeriksaan kesehatan selama 4 detik.", allowAutoRetry = true)
+            }
+        }
+        extractorHealthTimeout = timeout
+        mainHandler.postDelayed(timeout, 4_000L)
+
+        try {
+            extractorHealthExecutor.execute {
+                val healthy = try {
+                    remote.asBinder().isBinderAlive && remote.ping() && remote.asBinder().isBinderAlive
+                } catch (error: Exception) {
+                    Log.w("RyuzaShizuku", "Extractor health check failed", error)
+                    false
+                }
+                mainHandler.post {
+                    if (token != extractorHealthCheckToken || isFinishing || isDestroyed) return@post
+                    extractorHealthTimeout?.let { mainHandler.removeCallbacks(it) }
+                    extractorHealthTimeout = null
+                    extractorHealthCheckInProgress = false
+                    if (healthy && extractService === remote && remote.asBinder().isBinderAlive) {
+                        extractorReconnectAttempts = 0
+                        extractorReconnectScheduled = false
+                        setStatus("Shizuku aktif • layanan extractor siap", true)
+                        restoreScannerControls()
+                        runPendingShizukuActions()
+                    } else {
+                        recoverExtractorService("Layanan extractor terhubung tetapi tidak merespons. Ryuza akan mencoba menghubungkan ulang.", allowAutoRetry = true)
+                    }
+                }
+            }
+        } catch (error: Exception) {
+            extractorHealthCheckInProgress = false
+            recoverExtractorService("Pemeriksaan layanan extractor gagal: ${error.message ?: error.javaClass.simpleName}", allowAutoRetry = true)
+        }
+    }
+
+    private fun recoverExtractorService(reason: String, allowAutoRetry: Boolean) {
+        if (extractorReconnectScheduled) return
+        extractorHealthCheckToken++
+        extractorHealthCheckInProgress = false
+        extractorHealthTimeout?.let { mainHandler.removeCallbacks(it) }
+        extractorHealthTimeout = null
+        mainHandler.removeCallbacks(bindTimeout)
+        extractService = null
+        isBinding = false
+        permissionRequestInFlight = false
+        setStatus("$reason Mengatur ulang layanan…", false)
+        restoreScannerControls()
+
+        val shizukuReadyForRetry = try {
+            Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+        } catch (_: Exception) { false }
+        val canRetry = allowAutoRetry && !isFinishing && !isDestroyed &&
+            extractorReconnectAttempts < 2 && shizukuReadyForRetry
+        val attempt = if (canRetry) {
+            extractorReconnectAttempts++
+            extractorReconnectScheduled = true
+            extractorReconnectAttempts
+        } else 0
+
+        // Mark the recovery before unbinding so the expected disconnect callback
+        // cannot start a second, competing reconnect sequence.
+        try { Shizuku.unbindUserService(serviceArgs, serviceConnection, true) } catch (error: Exception) {
+            Log.w("RyuzaShizuku", "Unable to remove stale extractor", error)
+        }
+
+        if (canRetry) {
+            setStatus("Layanan extractor bermasalah • mencoba ulang ($attempt/2)…", true)
+            mainHandler.postDelayed({
+                extractorReconnectScheduled = false
+                if (!isFinishing && !isDestroyed && Shizuku.pingBinder()) bindExtractService()
+                else setStatus("Server Shizuku terputus. Aktifkan kembali Shizuku lalu tekan HUBUNGKAN ULANG.", false)
+            }, 850L)
+        } else {
+            extractorReconnectScheduled = false
+            setStatus("$reason Tekan HUBUNGKAN ULANG atau periksa izin Ryuza di Shizuku.", false)
+        }
+    }
+
+    private fun reconnectExtractor() {
+        extractorReconnectAttempts = 0
+        extractorReconnectScheduled = false
+        if (!Shizuku.pingBinder()) {
+            extractService = null
+            isBinding = false
+            setStatus("Server Shizuku belum aktif. Jalankan Shizuku, lalu tekan HUBUNGKAN ULANG.", false)
+            checkShizuku()
+            return
+        }
+        extractorHealthCheckToken++
+        extractorHealthCheckInProgress = false
+        extractorHealthTimeout?.let { mainHandler.removeCallbacks(it) }
+        extractorHealthTimeout = null
+        extractService = null
+        isBinding = false
+        mainHandler.removeCallbacks(bindTimeout)
+        val hasPermission = try {
+            Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+        } catch (_: Exception) { false }
+        extractorReconnectScheduled = hasPermission
+        try { Shizuku.unbindUserService(serviceArgs, serviceConnection, true) } catch (_: Exception) { }
+        setStatus("Membersihkan layanan extractor lama dan membuat koneksi baru…", true)
+        if (hasPermission) {
+            mainHandler.postDelayed({
+                extractorReconnectScheduled = false
+                if (!isFinishing && !isDestroyed) bindExtractService()
+            }, 650L)
+        } else {
+            extractorReconnectScheduled = false
+            checkShizuku()
+        }
+    }
+
     private fun checkShizuku() {
         try {
             if (!Shizuku.pingBinder()) {
                 extractService = null
                 isBinding = false
                 permissionRequestInFlight = false
+                extractorHealthCheckToken++
+                extractorHealthCheckInProgress = false
+                extractorHealthTimeout?.let { mainHandler.removeCallbacks(it) }
+                extractorHealthTimeout = null
                 mainHandler.removeCallbacks(bindTimeout)
                 setStatus("Shizuku Manager belum tersambung. Jalankan Shizuku terlebih dahulu.", false)
                 restoreScannerControls()
@@ -3542,9 +3789,8 @@ class MainActivity : Activity() {
             }
             val existing = extractService
             if (existing != null && existing.asBinder().isBinderAlive) {
-                isBinding = false
-                setStatus("Shizuku aktif • layanan extractor siap", true)
-                runPendingShizukuActions()
+                setStatus("Shizuku aktif • memeriksa layanan extractor…", true)
+                verifyExtractorHealth(existing)
                 return
             }
             extractService = null
@@ -3564,19 +3810,21 @@ class MainActivity : Activity() {
 
     private fun bindExtractService() {
         val existing = extractService
-        if (existing != null && existing.asBinder().isBinderAlive) return
-        if (isBinding) return
+        if (existing != null && existing.asBinder().isBinderAlive) {
+            verifyExtractorHealth(existing)
+            return
+        }
+        if (isBinding || extractorReconnectScheduled) return
         try {
             isBinding = true
-            setStatus("Shizuku aktif • memulai layanan extractor…", true)
+            setStatus("Shizuku aktif • memulai layanan extractor baru…", true)
             mainHandler.removeCallbacks(bindTimeout)
             Shizuku.bindUserService(serviceArgs, serviceConnection)
             mainHandler.postDelayed(bindTimeout, 12_000L)
         } catch (e: Exception) {
             isBinding = false
             mainHandler.removeCallbacks(bindTimeout)
-            setStatus("Gagal memulai layanan extractor Shizuku: ${e.message ?: e.javaClass.simpleName}", false)
-            restoreScannerControls()
+            recoverExtractorService("Gagal memulai layanan extractor Shizuku: ${e.message ?: e.javaClass.simpleName}", allowAutoRetry = true)
         }
     }
 
@@ -3776,10 +4024,7 @@ class MainActivity : Activity() {
             if (resultPopupDialog === dialog) resultPopupDialog = null
             applyImmersiveMode()
         }
-        dialog.show()
-        dialog.window?.setLayout(minOf(dp(390), resources.displayMetrics.widthPixels - dp(34)), -2)
-        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        applyImmersiveToWindow(dialog.window)
+        presentPremiumDialog(dialog, panel, widthDp = 390, dimAmount = 0.78f, animate = false)
         resultPopupDialog = dialog
 
         panel.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
@@ -3899,11 +4144,7 @@ class MainActivity : Activity() {
         val dialog = AlertDialog.Builder(this).setView(scroll).create()
         closeButton.setOnClickListener { dialog.dismiss() }
         dialog.setOnDismissListener { checkShizuku() }
-        dialog.show()
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-        val maxWidth = resources.displayMetrics.widthPixels - dp(32)
-        dialog.window?.setLayout(minOf(dp(360), maxWidth), -2)
-        applyImmersiveToWindow(dialog.window)
+        presentPremiumDialog(dialog, scroll, widthDp = 360, dimAmount = 0.76f)
 
     }
 

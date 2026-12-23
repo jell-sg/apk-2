@@ -25,6 +25,11 @@ import java.util.zip.ZipFile
 
 /** Shizuku user service: scans, previews and extracts only detected asset folders. */
 class ExtractUserService : IExtractService.Stub() {
+    @Volatile private var serviceShuttingDown = false
+
+    /** Lightweight Binder round-trip used by the app to verify that the extractor is responsive. */
+    override fun ping(): Boolean = !serviceShuttingDown
+
     private data class Match(val category: String, val relativeParts: List<String>)
     private val combinedMarkers = listOf("artuiaudioastcinpack", "artuiaudio")
     private val categories = setOf("art", "audio", "ui")
@@ -513,6 +518,7 @@ class ExtractUserService : IExtractService.Stub() {
      * which could make a later bind reuse a stale/unresponsive extractor.
      */
     override fun destroy() {
+        serviceShuttingDown = true
         try {
             System.exit(0)
         } catch (_: Throwable) {
