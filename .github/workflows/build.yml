@@ -25,6 +25,14 @@ jobs:
         shell: bash
         run: bash scripts/clean-duplicate-drawables.sh
 
+      - name: Remove stale legacy package sources
+        shell: bash
+        run: |
+          rm -rf app/src/main/java/com/zipbuddy/extractor
+          rm -rf app/src/main/kotlin/com/zipbuddy/extractor
+          rm -rf app/src/main/aidl/com/zipbuddy/extractor
+          echo "Legacy com.zipbuddy.extractor source paths removed (if present)."
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
