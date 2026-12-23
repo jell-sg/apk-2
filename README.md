@@ -1,4 +1,8 @@
-# Ryuza Official Script v2.3.4
+## v2.4.0 — Nebula Premium Redesign
+
+UI Nebula Dark terbaru dengan navigasi dock, katalog lebih bersih, scanner terpadu, dan ringkasan lisensi pada Pengaturan.
+
+# Ryuza Official Script v2.4.0
 
 Aplikasi Android untuk mengelola pemasangan script/asset ZIP Mobile Legends melalui Shizuku. Project ini juga dilengkapi katalog, cache gambar lokal, popup status animasi, serta pemantauan lisensi dan perangkat di dashboard admin.
 
