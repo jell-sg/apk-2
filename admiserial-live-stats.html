@@ -77,18 +77,33 @@ button,input,textarea{font:inherit}button{cursor:pointer}.wrap{width:min(1440px,
 </div></section>
 <section class="tab-page" data-page="settings">
 <div class="page-head"><div><div class="eyebrow">APP CONFIGURATION</div><h2>Kontrol aplikasi</h2><p>Atur pembaruan wajib, link APK, dan mode pemeliharaan dari Firebase.</p></div></div>
-<section class="panel" id="appControlPanel"><h3>Versi & pembaruan</h3><p class="sub">Atur versi terbaru dan versi minimum yang diizinkan mengakses aplikasi.</p>
-<div class="grid">
-<label class="field"><span>VERSI TERBARU · VERSION CODE</span><input id="latestVersionCode" type="number" min="1" step="1" placeholder="43"></label>
-<label class="field"><span>NAMA VERSI</span><input id="latestVersionName" maxlength="32" placeholder="2.4.4"></label>
-<label class="field"><span>VERSI MINIMUM YANG DIIZINKAN</span><input id="minSupportedVersionCode" type="number" min="0" step="1" placeholder="0"></label>
-<label class="field"><span>LINK DOWNLOAD APK</span><input id="updateUrl" type="url" maxlength="500" placeholder="https://.../Ryuza.apk"></label>
-<label class="field"><span>SHA-256 APK (OPSIONAL)</span><input id="updateSha256" type="text" maxlength="64" placeholder="64 karakter heksadesimal"></label>
-<div class="hint">Google Drive: gunakan link Bagikan dengan akses Siapa saja yang memiliki link. Link GitHub Releases atau hosting HTTPS langsung juga didukung. SHA-256 opsional untuk memverifikasi file sebelum installer dibuka.</div>
-</div>
-<label class="field"><span>PESAN PEMBARUAN</span><textarea id="updateMessage" maxlength="500" placeholder="Versi aplikasi perlu diperbarui untuk melanjutkan."></textarea></label>
-<div class="hint">Isi versi minimum dengan versionCode yang ingin diwajibkan. Nilai 0 berarti tidak memaksa pembaruan.</div>
-<div class="row" style="margin-top:14px"><button class="btn grow" id="saveAppControlBtn">SIMPAN PENGATURAN PEMBARUAN</button></div><div class="msg" id="appControlMsg"></div>
+<section class="panel" id="appControlPanel">
+  <div class="section-title"><div><h3>Rilis & Update APK</h3><p class="sub">Satu tempat untuk menyiapkan link APK, mengecek asset Release, dan menerbitkan pengaturan update ke aplikasi.</p></div><span class="status">UPDATE CENTER</span></div>
+  <div class="grid">
+    <label class="field"><span>1 · NAMA VERSI</span><input id="latestVersionName" maxlength="32" placeholder="2.4.5"></label>
+    <label class="field"><span>2 · VERSION CODE APK</span><input id="latestVersionCode" type="number" min="1" step="1" placeholder="45"></label>
+    <label class="field"><span>3 · VERSION CODE MINIMUM</span><input id="minSupportedVersionCode" type="number" min="0" step="1" placeholder="0"></label>
+    <div class="field" style="justify-content:end"><span>AKSI CEPAT</span><button class="btn secondary" id="setMinVersionBtn" type="button">WAJIBKAN VERSI INI</button></div>
+  </div>
+  <div class="hint" style="margin:5px 0 13px">Version Code harus sama persis dengan APK yang dibangun. Contoh: aplikasi terpasang build 44, APK baru harus build 45. Untuk menguji tanpa memaksa semua pengguna, biarkan Version Code Minimum = 0.</div>
+  <div class="panel" style="margin:12px 0;padding:16px;background:#0b1527;border-color:#314260;box-shadow:none">
+    <h3 style="font-size:13px">Buat link GitHub Release</h3>
+    <p class="sub">Pakai file APK yang dilampirkan di halaman Releases, bukan ZIP Artifact dari tab Actions.</p>
+    <div class="grid">
+      <label class="field"><span>TAG RELEASE</span><input id="githubReleaseTag" maxlength="80" value="v2.4.5" placeholder="v2.4.5"></label>
+      <label class="field"><span>NAMA FILE APK DI RELEASE</span><input id="githubAssetName" maxlength="120" value="app-debug.apk" placeholder="app-release.apk"></label>
+    </div>
+    <div class="row"><button class="btn secondary" id="buildGithubUrlBtn" type="button">BUAT LINK OTOMATIS</button><button class="btn secondary" id="checkUpdateLinkBtn" type="button">CEK LINK RELEASE</button></div>
+    <div class="hint" style="margin-top:9px">Untuk rilis produksi, gunakan <b>app-release.apk</b> dengan keystore tetap. <b>app-debug.apk</b> hanya untuk pengujian karena tanda tangan debug dari GitHub Actions dapat berubah.</div>
+  </div>
+  <label class="field"><span>4 · LINK DOWNLOAD APK</span><input id="updateUrl" type="url" maxlength="500" placeholder="https://github.com/pemilik/repo/releases/download/tag/app-release.apk"></label>
+  <div class="row"><button class="btn secondary" id="copyUpdateUrlBtn" type="button">SALIN LINK</button><button class="btn secondary" id="openUpdateUrlBtn" type="button">BUKA / UJI LINK</button></div>
+  <div class="msg" id="updateLinkMsg"></div>
+  <label class="field"><span>5 · SHA-256 APK (OPSIONAL)</span><input id="updateSha256" type="text" maxlength="64" placeholder="Akan terisi otomatis jika GitHub menyediakan digest"></label>
+  <label class="field"><span>PESAN PEMBARUAN</span><textarea id="updateMessage" maxlength="500" placeholder="Versi aplikasi perlu diperbarui untuk melanjutkan."></textarea></label>
+  <div class="hint">Tombol CEK LINK RELEASE memeriksa apakah tag dan nama file benar-benar ada di GitHub. Jika GitHub menyediakan SHA-256, nilainya akan diisi otomatis. Pemeriksaan isi APK (package, versionCode, dan sertifikat) tetap dilakukan oleh aplikasi saat file diunduh.</div>
+  <div class="row" style="margin-top:16px"><button class="btn grow" id="saveAppControlBtn">PUBLISH PENGATURAN UPDATE</button></div>
+  <div class="msg" id="appControlMsg"></div>
 </section>
 <section class="panel"><h3>Mode pemeliharaan</h3><p class="sub">Gunakan saat server atau layanan sedang diperbaiki. Mode ini akan memblokir akses pengguna sesuai pemeriksaan aplikasi.</p>
 <label class="toggle-line"><input id="maintenanceEnabled" type="checkbox"> AKTIFKAN MODE MAINTENANCE</label>
@@ -188,7 +203,57 @@ function renderLiveStats(){
   return `<article class="device-card"><div class="device-head"><div><div class="device-title">${esc(title)}</div><div class="device-sub">${esc(d.label)} · Serial •••• ${esc(d.keyLast4)} · UID …${esc(d.uid.slice(-6))} · Sesi …${esc(d.sessionId.slice(-6))}</div></div><div>${state}</div></div><div class="device-meta"><div class="device-pill"><b>STATUS INFO HP</b>${infoStatus}</div><div class="device-pill"><b>MEREK / MODEL</b>${esc(title)}</div><div class="device-pill"><b>VERSI ANDROID</b>${android}</div><div class="device-pill"><b>BATERAI</b>${battery}${batteryBar}</div><div class="device-pill"><b>STATUS PENGISIAN</b>${d.charging?'Sedang mengisi':'Tidak mengisi'} · ${esc(d.batteryStatus)}</div><div class="device-pill"><b>VERSI APLIKASI</b>${appVersion}</div><div class="device-pill"><b>STATUS SERIAL KEY</b>${licenseState}</div></div><div class="device-footer"><span>Terakhir aktif: ${esc(fmt(d.lastSeen))}</span><span>Data sesi perangkat</span></div></article>`;
  }).join("");
 }
-function renderAppControl(config){currentAppControl=config||{};$('latestVersionCode').value=config.latestVersionCode??44;$('latestVersionName').value=config.latestVersionName??"2.4.4";$('minSupportedVersionCode').value=config.minSupportedVersionCode??0;$('updateUrl').value=config.updateUrl||"";$('updateSha256').value=config.updateSha256||"";$('updateMessage').value=config.updateMessage||"Versi aplikasi ini sudah tidak didukung. Perbarui untuk melanjutkan.";$('maintenanceEnabled').checked=!!config.maintenanceEnabled;$('maintenanceMessage').value=config.maintenanceMessage||"Aplikasi sedang dalam pemeliharaan. Silakan coba lagi nanti."}
+function parseGithubReleaseUrl(raw){
+ try{const u=new URL(raw);if(u.hostname.toLowerCase()!=='github.com')return null;const p=u.pathname.split('/').filter(Boolean).map(decodeURIComponent);if(p.length<6||p[2]!=='releases'||p[3]!=='download')return null;return{owner:p[0],repo:p[1],tag:p[4],asset:p.slice(5).join('/')}}catch{return null}
+}
+function renderAppControl(config){
+ currentAppControl=config||{};
+ $('latestVersionCode').value=config.latestVersionCode??45;
+ $('latestVersionName').value=config.latestVersionName??'2.4.5';
+ $('minSupportedVersionCode').value=config.minSupportedVersionCode??0;
+ $('updateUrl').value=config.updateUrl||'';
+ $('updateSha256').value=config.updateSha256||'';
+ $('updateMessage').value=config.updateMessage||'Versi aplikasi perlu diperbarui untuk melanjutkan.';
+ $('maintenanceEnabled').checked=!!config.maintenanceEnabled;
+ $('maintenanceMessage').value=config.maintenanceMessage||'Aplikasi sedang dalam pemeliharaan. Silakan coba lagi nanti.';
+ const parsed=parseGithubReleaseUrl($('updateUrl').value);
+ if(parsed){$('githubReleaseTag').value=parsed.tag;$('githubAssetName').value=parsed.asset;}
+}
+function buildGithubReleaseUrl(){
+ const tag=$('githubReleaseTag').value.trim(),asset=$('githubAssetName').value.trim();
+ if(!tag||!asset)return showMsg('updateLinkMsg','Isi Tag Release dan nama file APK terlebih dahulu.','bad');
+ if(!asset.toLowerCase().endsWith('.apk'))return showMsg('updateLinkMsg','Nama asset harus berakhiran .apk, bukan .zip.','bad');
+ $('updateUrl').value=`https://github.com/jell-sg/apk-2/releases/download/${encodeURIComponent(tag)}/${asset.split('/').map(encodeURIComponent).join('/')}`;
+ showMsg('updateLinkMsg','Link Release sudah dibuat. Tekan CEK LINK RELEASE untuk memastikan asset tersedia.','ok');
+}
+async function checkUpdateReleaseLink(){
+ hideMsg('updateLinkMsg');
+ const url=$('updateUrl').value.trim()||'';const parsed=parseGithubReleaseUrl(url);
+ if(!parsed){
+  if(!url)return showMsg('updateLinkMsg','Masukkan link HTTPS APK terlebih dahulu.','bad');
+  if(!/^https:\/\//i.test(url))return showMsg('updateLinkMsg','Link harus menggunakan HTTPS.','bad');
+  window.open(url,'_blank','noopener');
+  return showMsg('updateLinkMsg','Link dibuka di tab baru. Untuk Google Drive/hosting lain, pastikan yang terunduh adalah file APK langsung, bukan halaman HTML.','ok');
+ }
+ const button=$('checkUpdateLinkBtn');button.disabled=true;button.textContent='MEMERIKSA RELEASE…';
+ try{
+  const api=`https://api.github.com/repos/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repo)}/releases/tags/${encodeURIComponent(parsed.tag)}`;
+  const response=await fetch(api,{headers:{Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'}});
+  if(!response.ok)throw new Error(response.status===404?'Release/tag tidak ditemukan atau repository tidak publik.':`GitHub API HTTP ${response.status}`);
+  const release=await response.json();
+  const asset=(release.assets||[]).find(a=>a.name===parsed.asset);
+  if(!asset)throw new Error(`File ${parsed.asset} tidak ditemukan pada Release ${parsed.tag}. Upload APK ke bagian Assets pada halaman Release.`);
+  if(asset.state!=='uploaded')throw new Error('Asset belum selesai diunggah ke GitHub Release.');
+  if(!String(asset.name).toLowerCase().endsWith('.apk'))throw new Error('Asset yang ditemukan bukan file APK.');
+  $('updateUrl').value=asset.browser_download_url||url;
+  if(typeof asset.digest==='string'&&asset.digest.toLowerCase().startsWith('sha256:'))$('updateSha256').value=asset.digest.slice(7).toLowerCase();
+  const size=(Number(asset.size||0)/1024/1024).toFixed(2);
+  const digestText=$('updateSha256').value?'SHA-256 tersedia.':'GitHub tidak memberikan digest untuk asset ini; checksum dapat dibiarkan kosong.';
+  showMsg('updateLinkMsg',`Release ditemukan: ${release.name||release.tag_name}. Asset ${asset.name} tersedia (${size} MB). ${digestText} Catatan: pemeriksaan ini memvalidasi keberadaan asset, bukan isi package/version APK.`,'ok');
+ }catch(error){showMsg('updateLinkMsg',error.message||'Gagal memeriksa GitHub Release.','bad')}
+ finally{button.disabled=false;button.textContent='CEK LINK RELEASE'}
+}
+
 function renderAdminNotifications(data){adminNotifications=data||{};const items=Object.entries(adminNotifications).map(([id,v])=>({id,...(v||{})})).sort((a,b)=>(b.createdAtMs||0)-(a.createdAtMs||0));if(!items.length){$('adminNotificationList').innerHTML='<div class="empty">Belum ada notifikasi yang dikirim.</div>';return}
 $('adminNotificationList').innerHTML=items.slice(0,40).map(n=>`<article class="notice-admin" data-notice-id="${esc(n.id)}"><div class="itemtop"><div><strong>${esc(n.title||'Tanpa judul')}</strong><div class="meta">${esc(fmt(n.createdAtMs))} · ${n.active?'Aktif':'Disembunyikan'}</div></div><span class="status ${n.active?'':'off'}">${n.active?'TERBIT':'NONAKTIF'}</span></div><div class="meta" style="margin-top:9px;white-space:pre-wrap">${esc(n.body||'')}</div>${n.url?`<div class="meta">${esc(n.url)}</div>`:''}<div class="notice-admin-actions"><button class="btn secondary toggle-notice">${n.active?'SEMBUNYIKAN':'TERBITKAN LAGI'}</button><button class="btn danger delete-notice">HAPUS</button></div></article>`).join("");
 $('adminNotificationList').querySelectorAll('[data-notice-id]').forEach(card=>{const id=card.dataset.noticeId;card.querySelector('.toggle-notice').onclick=async()=>{try{await update(ref(db,`appNotifications/${id}`),{active:!adminNotifications[id]?.active})}catch(e){alert(e.message)}};card.querySelector('.delete-notice').onclick=async()=>{if(!confirm('Hapus notifikasi ini dari Firebase?'))return;try{await remove(ref(db,`appNotifications/${id}`))}catch(e){alert(e.message)}}})}
@@ -211,7 +276,13 @@ $('logoutBtn').onclick=()=>signOut(auth);$('refreshBtn').onclick=()=>loadRecords
 $('createBtn').onclick=async()=>{hideMsg('createMsg');$('createdBox').classList.add('hidden');const key=normaliseKey($('serial').value);const label=$('label').value.trim()||'Ryuza User';const expiryValue=$('expiry').value;const expiresAtMs=expiryValue?new Date(expiryValue).getTime():0;if(key.length<20||key.length>64||!/^[A-Z0-9_-]+$/.test(key)||(key.match(/[A-Z]/g)||[]).length<6||(key.match(/[0-9]/g)||[]).length<4||new Set(key.replace(/[-_]/g,'')).size<10)return showMsg('createMsg','Key baru harus 20–64 karakter, minimal 6 huruf, 4 angka, dan 10 karakter unik.','bad');if(!expiresAtMs||!Number.isFinite(expiresAtMs)||expiresAtMs<=Date.now())return showMsg('createMsg','Tanggal kedaluwarsa harus di masa depan.','bad');$('createBtn').disabled=true;
 try{const c=await credentialsFor(key);let userCred;try{userCred=await createUserWithEmailAndPassword(creatorAuth,c.email,c.password)}catch(e){if(e.code==='auth/email-already-in-use')userCred=await signInWithEmailAndPassword(creatorAuth,c.email,c.password);else throw e}const uid=userCred.user.uid;await signOut(creatorAuth);await set(ref(db,`licenses/${uid}`),{label,keyLast4:key.slice(-4),active:true,expiresAtMs,createdAtMs:Date.now(),updatedAtMs:Date.now()});createdKey=key;$('createdKey').textContent=key;$('createdInfo').textContent=`Tersimpan • berlaku sampai ${fmt(expiresAtMs)}. Simpan kode ini dan kirim ke pengguna.`;$('createdBox').classList.remove('hidden');$('serial').value='';showMsg('createMsg','Serial key berhasil disimpan ke Firebase.','ok');await loadRecords()}catch(e){try{await signOut(creatorAuth)}catch{}showMsg('createMsg',e.message||'Gagal menyimpan serial key.','bad')}finally{$('createBtn').disabled=false}};
 $('copyBtn').onclick=async()=>{try{await navigator.clipboard.writeText(createdKey);showMsg('createMsg','Serial key berhasil disalin.','ok')}catch{showMsg('createMsg','Clipboard tidak tersedia. Salin kode secara manual.','bad')}};
-$('saveAppControlBtn').onclick=async()=>{hideMsg('appControlMsg');const latestVersionCode=Number.parseInt($('latestVersionCode').value,10);const latestVersionName=$('latestVersionName').value.trim();const minSupportedVersionCode=Number.parseInt($('minSupportedVersionCode').value,10);const updateUrl=$('updateUrl').value.trim();const updateSha256=$('updateSha256').value.trim().toLowerCase();const updateMessage=$('updateMessage').value.trim();const maintenanceEnabled=$('maintenanceEnabled').checked;const maintenanceMessage=$('maintenanceMessage').value.trim();if(!Number.isInteger(latestVersionCode)||latestVersionCode<1)return showMsg('appControlMsg','Version code terbaru harus angka minimal 1.','bad');if(!Number.isInteger(minSupportedVersionCode)||minSupportedVersionCode<0)return showMsg('appControlMsg','Versi minimum harus angka 0 atau lebih.','bad');if(minSupportedVersionCode>latestVersionCode)return showMsg('appControlMsg','Versi minimum tidak boleh melebihi version code terbaru.','bad');if(updateUrl&&!/^https:\/\//i.test(updateUrl))return showMsg('appControlMsg','Link update harus menggunakan HTTPS.','bad');if(updateSha256&&!/^[a-f0-9]{64}$/.test(updateSha256))return showMsg('appControlMsg','SHA-256 harus kosong atau 64 karakter heksadesimal.','bad');if(updateUrl.length>500||updateMessage.length>500||maintenanceMessage.length>400)return showMsg('appControlMsg','Ada teks yang melebihi batas panjang.','bad');$('saveAppControlBtn').disabled=true;try{await set(ref(db,'appControl'),{latestVersionCode,latestVersionName, minSupportedVersionCode,updateUrl,updateSha256,updateMessage,maintenanceEnabled,maintenanceMessage});showMsg('appControlMsg','Pengaturan aplikasi berhasil disimpan. Perangkat akan memeriksanya saat verifikasi serial key berikutnya.','ok')}catch(e){showMsg('appControlMsg',e.message||'Gagal menyimpan pengaturan aplikasi.','bad')}finally{$('saveAppControlBtn').disabled=false}};
+$('setMinVersionBtn').onclick=()=>{const code=Number.parseInt($('latestVersionCode').value,10);if(!Number.isInteger(code)||code<1)return showMsg('appControlMsg','Isi Version Code APK terlebih dahulu.','bad');$('minSupportedVersionCode').value=String(code);showMsg('appControlMsg',`Minimum Version Code diatur ke ${code}. Versi di bawah angka ini akan diwajibkan update.`,'ok')};
+$('updateUrl').addEventListener('input',()=>{const parsed=parseGithubReleaseUrl($('updateUrl').value.trim());if(parsed){$('githubReleaseTag').value=parsed.tag;$('githubAssetName').value=parsed.asset;}});
+$('buildGithubUrlBtn').onclick=buildGithubReleaseUrl;
+$('checkUpdateLinkBtn').onclick=checkUpdateReleaseLink;
+$('copyUpdateUrlBtn').onclick=async()=>{const value=$('updateUrl').value.trim();if(!value)return showMsg('updateLinkMsg','Belum ada link untuk disalin.','bad');try{await navigator.clipboard.writeText(value);showMsg('updateLinkMsg','Link download berhasil disalin.','ok')}catch{showMsg('updateLinkMsg','Clipboard tidak tersedia. Salin link dari kolom secara manual.','bad')}};
+$('openUpdateUrlBtn').onclick=()=>{const value=$('updateUrl').value.trim();if(!value)return showMsg('updateLinkMsg','Masukkan link APK terlebih dahulu.','bad');if(!/^https:\/\//i.test(value))return showMsg('updateLinkMsg','Link harus menggunakan HTTPS.','bad');window.open(value,'_blank','noopener');showMsg('updateLinkMsg','Link dibuka di tab baru. Pastikan browser mengunduh file .apk, bukan ZIP atau halaman HTML.','ok')};
+$('saveAppControlBtn').onclick=async()=>{hideMsg('appControlMsg');const latestVersionCode=Number.parseInt($('latestVersionCode').value,10);const latestVersionName=$('latestVersionName').value.trim();const minSupportedVersionCode=Number.parseInt($('minSupportedVersionCode').value,10);const updateUrl=$('updateUrl').value.trim();const updateSha256=$('updateSha256').value.trim().toLowerCase();const updateMessage=$('updateMessage').value.trim();const maintenanceEnabled=$('maintenanceEnabled').checked;const maintenanceMessage=$('maintenanceMessage').value.trim();if(!Number.isInteger(latestVersionCode)||latestVersionCode<1)return showMsg('appControlMsg','Version Code APK harus angka minimal 1.','bad');if(!latestVersionName)return showMsg('appControlMsg','Nama versi wajib diisi.','bad');if(!Number.isInteger(minSupportedVersionCode)||minSupportedVersionCode<0)return showMsg('appControlMsg','Versi minimum harus angka 0 atau lebih.','bad');if(minSupportedVersionCode>latestVersionCode)return showMsg('appControlMsg','Versi minimum tidak boleh melebihi Version Code terbaru.','bad');if(updateUrl&&!/^https:\/\//i.test(updateUrl))return showMsg('appControlMsg','Link update harus menggunakan HTTPS.','bad');if(updateUrl&&/\/actions\/runs\//i.test(updateUrl))return showMsg('appControlMsg','Jangan gunakan link GitHub Actions Artifact ZIP. Gunakan asset APK dari GitHub Releases.','bad');if(updateUrl&&/github\.com/i.test(updateUrl)&&!parseGithubReleaseUrl(updateUrl))return showMsg('appControlMsg','Link GitHub harus berupa /releases/download/TAG/NAMA.apk.','bad');if(updateUrl&&!updateUrl.toLowerCase().split('?')[0].endsWith('.apk')&&!/drive\.google\.com/i.test(updateUrl))return showMsg('appControlMsg','Link harus mengarah ke file .apk langsung.','bad');if(!updateUrl&&minSupportedVersionCode>0)return showMsg('appControlMsg','Link APK wajib diisi jika pembaruan diwajibkan.','bad');if(updateSha256&&!/^[a-f0-9]{64}$/.test(updateSha256))return showMsg('appControlMsg','SHA-256 harus kosong atau 64 karakter heksadesimal.','bad');if(updateUrl.length>500||updateMessage.length>500||maintenanceMessage.length>400)return showMsg('appControlMsg','Ada teks yang melebihi batas panjang.','bad');$('saveAppControlBtn').disabled=true;try{await set(ref(db,'appControl'),{latestVersionCode,latestVersionName,minSupportedVersionCode,updateUrl,updateSha256,updateMessage,maintenanceEnabled,maintenanceMessage});currentAppControl={latestVersionCode,latestVersionName,minSupportedVersionCode,updateUrl,updateSha256,updateMessage,maintenanceEnabled,maintenanceMessage};showMsg('appControlMsg','Pengaturan update berhasil diterbitkan ke Firebase. Buka APK → Pengaturan → Cek Pembaruan Terbaru untuk mengambil konfigurasi ini.','ok')}catch(e){showMsg('appControlMsg',e.message||'Gagal menyimpan pengaturan update.','bad')}finally{$('saveAppControlBtn').disabled=false}};
 $('sendNotificationBtn').onclick=async()=>{hideMsg('notificationMsg');const title=$('notificationTitle').value.trim(),body=$('notificationBody').value.trim(),url=$('notificationUrl').value.trim();if(!title||!body)return showMsg('notificationMsg','Judul dan isi notifikasi wajib diisi.','bad');if(url&&!/^https:\/\//i.test(url))return showMsg('notificationMsg','Link tambahan harus menggunakan HTTPS.','bad');if(title.length>80||body.length>1000||url.length>500)return showMsg('notificationMsg','Isi notifikasi melebihi batas karakter.','bad');$('sendNotificationBtn').disabled=true;try{const notificationRef=push(ref(db,'appNotifications'));await set(notificationRef,{title,body,url,createdAtMs:Date.now(),active:true});$('notificationTitle').value='';$('notificationBody').value='';$('notificationUrl').value='';showMsg('notificationMsg','Notifikasi berhasil diterbitkan untuk pengguna dengan serial key aktif.','ok')}catch(e){showMsg('notificationMsg',e.message||'Gagal mengirim notifikasi.','bad')}finally{$('sendNotificationBtn').disabled=false}};
 onAuthStateChanged(auth,async user=>{if(!user){stopLiveStats();$('loginPanel').classList.remove('hidden');$('dashboard').classList.add('hidden');$('logoutBtn').classList.add('hidden');$('connection').textContent='FIREBASE READY';adminUid='';return}try{await ensureAdmin(user);$('loginPanel').classList.add('hidden');$('dashboard').classList.remove('hidden');$('logoutBtn').classList.remove('hidden');showAdminPage('overview');await loadRecords();startLiveStats()}catch(e){stopLiveStats();$('loginPanel').classList.remove('hidden');$('dashboard').classList.add('hidden');$('logoutBtn').classList.add('hidden');showMsg('loginMsg',e.message,'bad');$('connection').textContent='ADMIN NOT SET'}});
 

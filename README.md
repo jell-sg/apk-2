@@ -1,104 +1,47 @@
-# Ryuza Official Script v2.4.4
+# Ryuza Official Script v2.4.5
 
-UI Nebula Dark dengan Update Center di dalam aplikasi, pengunduh APK bergaya iOS, verifikasi paket/versi/checksum, package ID Ryuza, dan monitoring perangkat.
+Package: `com.ryuzaofficialscriptml`  
+Version: `2.4.5` · Version Code: `45`
 
-Aplikasi Android untuk mengelola pemasangan script/asset ZIP Mobile Legends melalui Shizuku. Project ini juga dilengkapi katalog, cache gambar lokal, popup status animasi, serta pemantauan lisensi dan perangkat di dashboard admin.
+## Update Center (recommended release flow)
+1. Build a new APK with a versionCode higher than the currently installed app.
+2. Publish the APK file itself as an asset in a public GitHub Release. Do not use the ZIP from Actions → Artifacts as the update URL.
+3. In Admin → Kontrol Aplikasi → Rilis & Update APK, set version name/code and release tag/asset name.
+4. Press **BUAT LINK OTOMATIS**, then **CEK LINK RELEASE**.
+5. Confirm the asset exists, then press **PUBLISH PENGATURAN UPDATE**.
+6. In the APK, open Pengaturan → **CEK PEMBARUAN TERBARU**.
 
-## Fitur utama
+The app verifies APK file type, package ID, exact versionCode, optional SHA-256, and signing certificate before opening Android's installer.
 
-- Aktivasi serial key melalui Firebase Authentication dan Realtime Database.
-- Beranda, katalog skin, pencarian, filter, dan pemilih replace interaktif.
-- Pemindaian ZIP otomatis dari folder Download dan pemasangan langsung ke folder asset.
-- Preview struktur ZIP, pemeriksaan konflik, progres proses, dan riwayat.
-- Pembacaan ZIP dengan kompatibilitas format arsip yang lebih luas.
-- Koneksi Shizuku untuk akses folder target Mobile Legends.
-- Cache gambar katalog di penyimpanan internal aplikasi.
-- Popup loading, sukses, gagal, dan error dengan ilustrasi PNG transparan.
-- Dashboard admin untuk lisensi, pengguna online, informasi perangkat, kontrol versi minimum, mode maintenance, dan notifikasi in-app.
+## Signing is required for seamless updates
+All APK releases must use the same keystore. The GitHub workflow supports these repository secrets:
+- `RYUZA_KEYSTORE_BASE64`
+- `RYUZA_KEYSTORE_PASSWORD`
+- `RYUZA_KEY_ALIAS`
+- `RYUZA_KEY_PASSWORD`
 
-## Tujuan ekstraksi
+Without all four secrets, the workflow creates a **debug/testing-only** APK. GitHub-hosted runners can generate different debug certificates, so that APK may not update an already installed build. For production, configure a permanent keystore once and keep it private in GitHub Secrets.
 
-`/storage/emulated/0/Android/data/com.mobile.legends/files/dragon2017/assets`
-
-## Informasi perangkat untuk admin (v2.3.3)
-
-Setelah serial key berhasil diverifikasi, APK mengirim merek dan model HP, versi Android/API, persentase dan status baterai, status pengisian, serta versi aplikasi bersama heartbeat setiap 45 detik saat aplikasi berada di depan layar. Saat aplikasi berpindah ke latar, APK mengirim status offline. Dashboard admin menampilkan perangkat online dan sesi yang terlihat dalam 7 hari terakhir.
-
-Informasi perangkat ini diberitahukan pada halaman aktivasi. Aplikasi tidak mengumpulkan IMEI, nomor telepon, kontak, atau lokasi. Pengiriman heartbeat berjalan hanya untuk serial key aktif yang sudah diverifikasi.
-
-## Build APK
-
-1. Upload seluruh isi folder project ke repository GitHub (bukan folder project sebagai satu folder tambahan).
-2. Jalankan workflow Android Build dari tab Actions.
-3. Unduh APK dari artifact hasil workflow.
-
-Project source telah diperiksa untuk struktur ZIP, JSON, XML, drawable duplikat, dan sintaks JavaScript dashboard. Build APK penuh tetap harus dikonfirmasi melalui GitHub Actions.
-
-## Kontrol aplikasi dan notifikasi admin (v2.3.4)
-
-- Admin dapat mengatur `latestVersionCode`, `latestVersionName`, `minSupportedVersionCode`, link APK HTTPS, serta pesan pembaruan pada `/appControl`.
-- APK memeriksa kontrol server setelah serial key tervalidasi. Jika versionCode perangkat lebih rendah dari `minSupportedVersionCode`, aplikasi berhenti di layar pembaruan wajib sampai versi terbaru dipasang.
-- Admin dapat mengaktifkan maintenance dan mengatur pesannya.
-- Admin dapat mengirim, menonaktifkan, menerbitkan ulang, dan menghapus pengumuman di `/appNotifications`. Aplikasi menampilkan notifikasi pada pusat notifikasi in-app dan mengirim notifikasi Android saat aplikasi aktif/tersambung.
-- Notifikasi berbasis Realtime Database akan diterima saat aplikasi dibuka/aktif dan melakukan refresh. Notifikasi push ketika aplikasi benar-benar tertutup memerlukan Firebase Cloud Messaging dan backend tepercaya; fitur tersebut tidak diklaim tersedia dari panel RTDB saja.
-
-### Mengaktifkan wajib update
-
-Setelah merilis APK v2.3.4 (versionCode 38), set `latestVersionCode` sesuai rilis terbaru, isi `updateUrl` dengan tautan HTTPS APK, dan isi `minSupportedVersionCode` dengan versionCode minimum. Gunakan `0` untuk tidak memaksa update. Untuk memblokir v2.3.4 pada rilis berikutnya, rilis APK dengan versionCode lebih tinggi lalu naikkan nilai minimum ke versionCode itu. Build lama yang belum memiliki pemeriksa kebijakan server tidak dapat dikunci secara retroaktif; pengguna harus terlebih dahulu memasang versi yang memiliki fitur wajib update.
-
-## Firebase Rules
-
-Publikasikan `database.rules.json` atau `Ryuza-Realtime-Database-Rules-Device-Info.json` di Realtime Database project `skinml-8871f`. Rules memberikan akses baca `/appControl` dan `/appNotifications` hanya kepada admin serta pengguna dengan lisensi aktif yang belum kedaluwarsa; penulisan tetap khusus admin.
-
-
-## v2.4.2 — Package ID dan Device Info (fondasi)
-
-- Android applicationId dan namespace diganti menjadi `com.ryuzaofficialscriptml`.
-- Seluruh deklarasi Kotlin dan AIDL dipindahkan ke package baru.
-- Presence mengirim info perangkat versi 1: merek, model, nama perangkat, Android release/API, baterai, status pengisian, versi dan versionCode aplikasi.
-- Dashboard admin tidak lagi menyembunyikan sesi presence yang UID-nya belum cocok dengan daftar lisensi; sesi tersebut ditampilkan sebagai diagnostik.
-- Dashboard menghitung ulang perangkat ketika data lisensi tiba, sehingga urutan event Firebase tidak menyebabkan daftar perangkat kosong.
-- Rules Realtime Database diperluas untuk memvalidasi field info perangkat baru.
-
-**Catatan perubahan package:** Android memperlakukan `com.ryuzaofficialscriptml` sebagai aplikasi berbeda dari `com.zipbuddy.extractor`. Pengguna perlu memasang APK baru dan memasukkan serial key kembali. Data lokal/cache dan izin Shizuku pada package lama tidak otomatis berpindah. Jangan hapus aplikasi lama sampai aplikasi baru berhasil login dan diuji. Jika API key Firebase dibatasi berdasarkan package/SHA-1, tambahkan aplikasi Android baru di Firebase Console dengan package `com.ryuzaofficialscriptml` dan fingerprint sertifikat APK baru.
-
-
-## In-app APK updates (v2.4.3)
-Admin sets `appControl/latestVersionCode`, `latestVersionName`, `minSupportedVersionCode`, `updateUrl`, and optional `updateSha256`. The APK downloads through Android DownloadManager, verifies package/version and optional SHA-256, then opens Android's package installer. Google Drive shared links require public viewer access. The update APK must be signed with the same signing key as the installed app.
-
-
-## Update APK langsung dari aplikasi (v2.4.3)
-1. Di dashboard admin, buka **Kontrol Aplikasi**.
-2. Isi `latestVersionCode` (rilis ini: `44`) dan `latestVersionName` (`2.4.4`).
-3. Tempel link Google Drive berbagi publik atau direct HTTPS APK. Untuk Google Drive, atur akses file menjadi **Siapa saja yang memiliki link — Viewer**. Link yang hanya dapat dibuka setelah login tidak dapat diunduh oleh Download Manager.
-4. Opsional: isi SHA-256 APK. Di Windows PowerShell, jalankan `Get-FileHash .\Ryuza.apk -Algorithm SHA256` lalu salin nilai Hash.
-5. Isi `minSupportedVersionCode` dengan `0` untuk update opsional, atau `43` untuk mewajibkan build 43 ke atas.
-6. Simpan. Aplikasi memeriksa kebijakan setelah serial key divalidasi. Jika update tersedia, buka Pengaturan → Update Center atau ikuti layar wajib update.
-
-Aplikasi mengunduh APK di dalam Ryuza melalui Android Download Manager, menampilkan progress, memeriksa ekstensi, package ID `com.ryuzaofficialscriptml`, versionCode, dan SHA-256 (jika diisi). Setelah itu Android Package Installer dibuka. Android tetap meminta konfirmasi pengguna dan izin **Izinkan dari sumber ini** bila belum pernah diberikan. Pembaruan hanya berhasil jika APK menggunakan package ID dan sertifikat penandatanganan yang sama dengan aplikasi terpasang.
-
-
-## Stable signing untuk update antarversi
-Update APK hanya dapat memasang pembaruan jika package ID dan sertifikat penandatanganannya sama. Untuk rilis produksi, buat satu keystore pribadi di komputer sendiri dan simpan cadangannya dengan aman:
+## One-time keystore setup
+Run locally (do not upload the `.jks` file to the repository):
 
 ```bash
-keytool -genkeypair -v -keystore ryuza-release.jks -alias ryuza -keyalg RSA -keysize 4096 -validity 10000
+keytool -genkeypair -v -keystore ryuza-release.jks -alias ryuza-release -keyalg RSA -keysize 2048 -validity 10000
 ```
 
-Tambahkan empat GitHub Actions Secrets pada repository → Settings → Secrets and variables → Actions:
-- `RYUZA_KEYSTORE_BASE64` — isi Base64 dari file `ryuza-release.jks` (PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("ryuza-release.jks")) | Set-Clipboard`).
-- `RYUZA_KEYSTORE_PASSWORD` — password keystore.
-- `RYUZA_KEY_ALIAS` — alias, misalnya `ryuza`.
-- `RYUZA_KEY_PASSWORD` — password key.
+Encode the keystore as Base64 and save its output in GitHub Secrets as `RYUZA_KEYSTORE_BASE64`. On Windows PowerShell:
 
-Jangan pernah commit file `.jks` atau password ke repository. Simpan cadangan keystore dengan aman; jika hilang, APK berikutnya tidak bisa memperbarui instalasi yang ditandatangani dengan key tersebut. Tanpa empat secrets, workflow membuat APK debug untuk uji coba saja dan menampilkan peringatan pada ringkasan Actions. Jika sebelumnya menginstal APK debug dari runner GitHub yang berbeda, pasang rilis bertanda tangan stabil sebagai instalasi awal (mungkin perlu uninstall APK debug lama terlebih dahulu), lalu update berikutnya dapat dilakukan dari dalam aplikasi.
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("ryuza-release.jks")) | Set-Clipboard
+```
+
+Store the keystore and passwords safely. Never lose the keystore; Android requires the same signing certificate for in-place updates. If the currently installed app was signed with a different temporary debug key, the first permanent-key release may require uninstalling that debug build once, then installing the permanent-key release and logging in again.
+
+See `CHANGELOG-v2.4.5.md` for this update.
 
 
-## v2.4.4 — Kotlin compile and stale package cleanup
+## Gunakan link Release yang sudah ada
 
-- Removed duplicate `formatBytes(value: Long)` declaration from `MainActivity.kt`; one locale-stable helper remains.
-- Added `verifyRyuzaSourceLayout` to fail before compilation if more than one `MainActivity.kt` or `formatBytes` helper exists.
-- Added `cleanLegacyPackageSources` and attached it to Kotlin, Java, and AIDL compile tasks. It removes stale `com.zipbuddy.extractor` files that may remain when new files are uploaded over an existing GitHub repository without deleting old paths.
-- Bumped Android `versionCode` to 44 and `versionName` to 2.4.4.
+Link yang pernah diberikan untuk tag `12` dan asset `app-debug.apk` dapat dimasukkan di kolom **LINK DOWNLOAD APK**. Admin akan mengenali tag dan nama file secara otomatis saat link ditempel. Tekan **CEK LINK RELEASE** untuk memeriksa bahwa asset itu ada. Link ini hanya lolos pemeriksaan awal; APK tetap harus memiliki package `com.ryuzaofficialscriptml`, versionCode yang sama dengan angka Admin, versionCode lebih tinggi dari aplikasi terpasang, dan sertifikat yang sama.
 
-For the first build after this update, upload the project over the existing repository as usual. The Gradle preflight removes legacy package directories in the runner before compiling.
+Untuk menerbitkan rilis berikutnya dengan cara paling mudah: buka GitHub → Releases → Draft a new release, pilih tag baru (misalnya `v2.4.5`), lalu Publish release. Workflow juga dipicu oleh event `release.published`, kemudian mengunggah APK dan checksum ke rilis tersebut.

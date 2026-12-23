@@ -774,87 +774,125 @@ class MainActivity : Activity() {
         packageInfoVersionCode(packageManager.getPackageInfo(packageName, 0))
 
     private fun updateRemoteUpdateSettingsUi() {
-        val status = updateSettingsStatus ?: return
-        val button = updateSettingsButton ?: return
-        val installed = try { currentInstalledVersionCode() } catch (_: Exception) { 0L }
-        val latest = remoteLatestVersionCode
-        val latestName = remoteLatestVersionName.ifBlank { "build $latest" }
-        status.text = if (latest > installed) {
-            "Versi terpasang: ${installedVersionName()} (build $installed)\nVersi tersedia: $latestName (build $latest)"
+    val status = updateSettingsStatus ?: return
+    val button = updateSettingsButton ?: return
+    val installed = try { currentInstalledVersionCode() } catch (_: Exception) { 0L }
+    val latest = remoteLatestVersionCode
+    val latestName = remoteLatestVersionName.ifBlank { if (latest > 0L) "build $latest" else "Belum dikonfigurasi" }
+    val hasLink = remoteUpdateUrl.startsWith("https://", true)
+    status.text = buildString {
+        append("Versi terpasang: ${installedVersionName()} (build $installed)\n")
+        if (latest > installed) {
+            append("Pembaruan tersedia: $latestName (build $latest)")
+            if (!hasLink) append("\nAdmin belum memasukkan link APK.")
+        } else if (latest > 0L) {
+            append("Aplikasi sudah menggunakan versi terbaru.")
         } else {
-            "Versi terpasang: ${installedVersionName()} (build $installed)\nAplikasi sudah menggunakan versi terbaru."
-        }
-        button.text = if (latest > installed) "UNDUH & PERBARUI  →" else "PERIKSA PEMBARUAN"
-        button.isEnabled = remoteUpdateUrl.startsWith("https://", true) || latest <= installed
-        button.setOnClickListener {
-            tapFeedback(button)
-            if (latest > installed) {
-                startInAppUpdateDownload(remoteUpdateUrl, latest, latestName, remoteUpdateSha256)
-            } else {
-                refreshUpdateMetadataAndOffer()
-            }
+            append("Tekan tombol di bawah untuk memeriksa versi dari server.")
         }
     }
+    button.text = "CEK PEMBARUAN TERBARU  ↻"
+    button.isEnabled = licenseVerified && !licenseCheckInProgress
+    button.setOnClickListener {
+        tapFeedback(button)
+        refreshUpdateMetadataAndOffer()
+    }
+}
 
     private fun refreshUpdateMetadataAndOffer() {
-        val token = activeLicenseIdToken
-        if (token.isNullOrBlank()) {
-            Toast.makeText(this, "Login dengan serial key aktif untuk memeriksa pembaruan.", Toast.LENGTH_LONG).show()
-            return
-        }
-        Toast.makeText(this, "Memeriksa versi terbaru…", Toast.LENGTH_SHORT).show()
-        Thread {
-            try {
-                val config = firebaseGet("$firebaseDatabaseUrl/appControl.json", token)
-                remoteLatestVersionCode = config.optLong("latestVersionCode", 0L)
-                remoteLatestVersionName = config.optString("latestVersionName", "")
-                remoteUpdateUrl = config.optString("updateUrl", "").trim()
-                remoteUpdateSha256 = config.optString("updateSha256", "").trim().lowercase(Locale.ROOT)
-                runOnUiThread {
-                    updateRemoteUpdateSettingsUi()
-                    if (remoteLatestVersionCode > currentInstalledVersionCode()) {
-                        Toast.makeText(this, "Pembaruan ${remoteLatestVersionName.ifBlank { "terbaru" }} tersedia.", Toast.LENGTH_LONG).show()
-                    } else {
-                        Toast.makeText(this, "Aplikasi sudah versi terbaru.", Toast.LENGTH_SHORT).show()
+    val token = activeLicenseIdToken
+    if (token.isNullOrBlank()) {
+        showAnimatedResultPopup(false, "LOGIN DIPERLUKAN", "Masuk dengan serial key aktif sebelum memeriksa pembaruan.")
+        return
+    }
+    updateSettingsButton?.isEnabled = false
+    updateSettingsButton?.text = "MEMERIKSA UPDATE…"
+    Toast.makeText(this, "Memeriksa versi terbaru…", Toast.LENGTH_SHORT).show()
+    Thread {
+        try {
+            val config = firebaseGet("$firebaseDatabaseUrl/appControl.json", token)
+            remoteLatestVersionCode = config.optLong("latestVersionCode", 0L)
+            remoteLatestVersionName = config.optString("latestVersionName", "")
+            remoteUpdateUrl = config.optString("updateUrl", "").trim()
+            remoteUpdateSha256 = config.optString("updateSha256", "").trim().lowercase(Locale.ROOT)
+            val minimumCode = config.optLong("minSupportedVersionCode", 0L)
+            val updateMessage = config.optString("updateMessage", "Pembaruan Ryuza tersedia.")
+            val installed = currentInstalledVersionCode()
+            runOnUiThread {
+                updateRemoteUpdateSettingsUi()
+                when {
+                    minimumCode > installed && remoteLatestVersionCode <= installed -> {
+                        showAnimatedResultPopup(false, "KONFIGURASI UPDATE BELUM COCOK", "Versi minimum yang diwajibkan lebih tinggi daripada versi APK yang admin publikasikan.", "Samakan Version Code APK, Latest Version Code, dan Minimum Version Code di Admin.")
                     }
+                    remoteLatestVersionCode > installed && remoteUpdateUrl.isBlank() -> {
+                        showAnimatedResultPopup(false, "LINK APK BELUM DIATUR", updateMessage, "Buka Admin → Kontrol Aplikasi → Update Center, lalu masukkan link asset APK GitHub Release.")
+                    }
+                    remoteLatestVersionCode > installed -> {
+                        val versionName = remoteLatestVersionName.ifBlank { "build ${remoteLatestVersionCode}" }
+                        AlertDialog.Builder(this)
+                            .setTitle("PEMBARUAN TERSEDIA")
+                            .setMessage("${updateMessage.ifBlank { "Versi baru Ryuza sudah tersedia." }}\n\nTerpasang: ${installedVersionName()} (build $installed)\nTerbaru: $versionName (build $remoteLatestVersionCode)\n\nLink APK akan diperiksa sebelum installer dibuka.")
+                            .setNegativeButton("NANTI", null)
+                            .setPositiveButton("UNDUH & PERBARUI") { _, _ ->
+                                startInAppUpdateDownload(remoteUpdateUrl, remoteLatestVersionCode, versionName, remoteUpdateSha256)
+                            }
+                            .show()
+                    }
+                    else -> showAnimatedResultPopup(true, "APLIKASI SUDAH TERBARU", "Ryuza Official sudah menggunakan versi terbaru.", "Versi ${installedVersionName()} • build $installed")
                 }
-            } catch (error: Exception) {
-                runOnUiThread { showAnimatedResultPopup(false, "GAGAL MEMERIKSA UPDATE", "Tidak dapat mengambil informasi versi dari Firebase.", error.message.orEmpty()) }
             }
-        }.start()
-    }
+        } catch (error: Exception) {
+            runOnUiThread {
+                updateRemoteUpdateSettingsUi()
+                showAnimatedResultPopup(false, "GAGAL MEMERIKSA UPDATE", "Ryuza tidak dapat mengambil informasi versi dari Firebase.", error.message.orEmpty())
+            }
+        }
+    }.start()
+}
 
-    private fun normalizeUpdateDownloadUrl(raw: String): String {
-        val input = raw.trim()
-        val uri = Uri.parse(input)
-        require(uri.scheme.equals("https", true)) { "Link pembaruan harus menggunakan HTTPS." }
-        val host = (uri.host ?: "").lowercase(Locale.ROOT)
-        if (host == "drive.google.com" || host == "www.drive.google.com") {
-            val segments = uri.pathSegments
-            val fileIndex = segments.indexOf("d")
-            val fileId = when {
-                fileIndex >= 0 && fileIndex + 1 < segments.size -> segments[fileIndex + 1]
-                !uri.getQueryParameter("id").isNullOrBlank() -> uri.getQueryParameter("id")
-                else -> null
-            }
-            require(!fileId.isNullOrBlank()) { "Link Google Drive tidak berisi ID file. Gunakan link Bagikan file." }
-            return Uri.parse("https://drive.google.com/uc")
-                .buildUpon()
-                .appendQueryParameter("export", "download")
-                .appendQueryParameter("id", fileId)
-                .appendQueryParameter("confirm", "t")
-                .build().toString()
+
+
+private fun normalizeUpdateDownloadUrl(raw: String): String {
+    val input = raw.trim()
+    val uri = Uri.parse(input)
+    require(uri.scheme.equals("https", true)) { "Link pembaruan harus menggunakan HTTPS." }
+    val host = (uri.host ?: "").lowercase(Locale.ROOT)
+    if (host == "drive.google.com" || host == "www.drive.google.com") {
+        val segments = uri.pathSegments
+        val fileIndex = segments.indexOf("d")
+        val fileId = when {
+            fileIndex >= 0 && fileIndex + 1 < segments.size -> segments[fileIndex + 1]
+            !uri.getQueryParameter("id").isNullOrBlank() -> uri.getQueryParameter("id")
+            else -> null
         }
-        if (host == "dropbox.com" || host == "www.dropbox.com") {
-            return uri.buildUpon().clearQuery().apply {
-                uri.queryParameterNames.filterNot { it == "dl" }.forEach { key ->
-                    uri.getQueryParameters(key).forEach { value -> appendQueryParameter(key, value) }
-                }
-                appendQueryParameter("dl", "1")
-            }.build().toString()
-        }
-        return uri.toString()
+        require(!fileId.isNullOrBlank()) { "Link Google Drive tidak berisi ID file. Gunakan link Bagikan file." }
+        return Uri.parse("https://drive.google.com/uc")
+            .buildUpon().appendQueryParameter("export", "download")
+            .appendQueryParameter("id", fileId).appendQueryParameter("confirm", "t").build().toString()
     }
+    if (host == "dropbox.com" || host == "www.dropbox.com") {
+        return uri.buildUpon().clearQuery().apply {
+            uri.queryParameterNames.filterNot { it == "dl" }.forEach { key ->
+                uri.getQueryParameters(key).forEach { value -> appendQueryParameter(key, value) }
+            }
+            appendQueryParameter("dl", "1")
+        }.build().toString()
+    }
+    if (host == "github.com") {
+        val segments = uri.pathSegments
+        require(segments.size >= 6 && segments[2] == "releases" && segments[3] == "download") {
+            "Link GitHub harus berupa asset Release: github.com/pemilik/repo/releases/download/tag/nama.apk. Link Actions Artifact/ZIP tidak dapat dipasang sebagai APK."
+        }
+        val assetName = segments.last()
+        require(assetName.endsWith(".apk", true)) {
+            "Asset GitHub yang dipilih bukan file .apk. Upload file APK, bukan ZIP project atau Actions Artifact."
+        }
+    }
+    require(!input.contains("/actions/runs/", true) && !input.contains("/suites/", true)) {
+        "Link GitHub Actions Artifact tidak didukung. Gunakan link GitHub Releases untuk file APK langsung."
+    }
+    return uri.toString()
+}
 
     private fun startInAppUpdateDownload(rawUrl: String, targetCode: Long, targetName: String, sha256: String) {
         if (activeUpdateDownloadId > 0L) {
@@ -877,6 +915,8 @@ class MainActivity : Activity() {
                 setTitle("Ryuza Official $safeVersion")
                 setDescription("Mengunduh pembaruan aplikasi Ryuza Official")
                 setMimeType("application/vnd.android.package-archive")
+                addRequestHeader("User-Agent", "RyuzaOfficial-Updater/2.4.5")
+                addRequestHeader("Accept", "application/vnd.android.package-archive,application/octet-stream,*/*")
                 setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 setAllowedOverMetered(true)
                 setAllowedOverRoaming(false)
@@ -1047,17 +1087,18 @@ class MainActivity : Activity() {
         mainHandler.post(runnable)
     }
 
-    private fun downloadFailureReason(reason: Int): String = when (reason) {
-        DownloadManager.ERROR_CANNOT_RESUME -> "Server memutus unduhan dan tidak mendukung resume. Coba ulangi."
-        DownloadManager.ERROR_DEVICE_NOT_FOUND -> "Penyimpanan tujuan tidak tersedia."
-        DownloadManager.ERROR_FILE_ALREADY_EXISTS -> "File update sudah ada. Hapus file lama atau ulangi unduhan."
-        DownloadManager.ERROR_FILE_ERROR -> "Terjadi kesalahan saat menyimpan file APK."
-        DownloadManager.ERROR_HTTP_DATA_ERROR -> "Data dari server tidak dapat dibaca. Pastikan link mengarah langsung ke file APK."
-        DownloadManager.ERROR_INSUFFICIENT_SPACE -> "Penyimpanan HP tidak cukup untuk mengunduh pembaruan."
-        DownloadManager.ERROR_TOO_MANY_REDIRECTS -> "Link update terlalu banyak mengalihkan halaman. Gunakan link APK langsung."
-        DownloadManager.ERROR_UNHANDLED_HTTP_CODE -> "Server menolak unduhan. Pastikan file dapat diakses publik tanpa login."
-        DownloadManager.ERROR_UNKNOWN -> "Unduhan gagal. Periksa link, koneksi, dan izin akses file."
-        else -> "Unduhan gagal (kode $reason). Untuk Google Drive, pastikan file disetel Siapa saja yang memiliki link dapat melihat."
+    private fun downloadFailureReason(reason: Int): String = when {
+        reason in 400..599 -> "Server mengembalikan HTTP $reason. Periksa tag Release, nama asset APK, dan pastikan Release bersifat publik."
+        reason == DownloadManager.ERROR_CANNOT_RESUME -> "Server memutus unduhan dan tidak mendukung resume. Coba ulangi."
+        reason == DownloadManager.ERROR_DEVICE_NOT_FOUND -> "Penyimpanan tujuan tidak tersedia."
+        reason == DownloadManager.ERROR_FILE_ALREADY_EXISTS -> "File update sudah ada. Hapus file lama atau ulangi unduhan."
+        reason == DownloadManager.ERROR_FILE_ERROR -> "Terjadi kesalahan saat menyimpan file APK."
+        reason == DownloadManager.ERROR_HTTP_DATA_ERROR -> "Server mengirim data yang bukan APK atau koneksi terputus. Gunakan link asset Release langsung."
+        reason == DownloadManager.ERROR_INSUFFICIENT_SPACE -> "Penyimpanan HP tidak cukup untuk mengunduh pembaruan."
+        reason == DownloadManager.ERROR_TOO_MANY_REDIRECTS -> "Link update terlalu banyak mengalihkan halaman. Gunakan link APK langsung."
+        reason == DownloadManager.ERROR_UNHANDLED_HTTP_CODE -> "Server menolak unduhan. Pastikan GitHub Release atau file Drive dapat diakses publik tanpa login."
+        reason == DownloadManager.ERROR_UNKNOWN -> "Unduhan gagal. Periksa link, koneksi, dan izin akses file."
+        else -> "Unduhan gagal (kode $reason). Pastikan link mengarah ke file APK langsung, bukan halaman web atau ZIP."
     }
 
     private fun failUpdateDownload(message: String) {
@@ -1114,20 +1155,48 @@ class MainActivity : Activity() {
         return String.format(Locale.US, "%.1f %s", amount, units[index.coerceIn(0, units.lastIndex)])
     }
 
+    @Suppress("DEPRECATION")
+    private fun signingCertificateDigests(info: android.content.pm.PackageInfo): Set<String> {
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.signingInfo?.apkContentsSigners
+        } else {
+            info.signatures
+        } ?: return emptySet()
+        return signatures.map { signature ->
+            MessageDigest.getInstance("SHA-256").digest(signature.toByteArray())
+                .joinToString("") { byte -> "%02x".format(byte) }
+        }.toSet()
+    }
+
     private fun verifyUpdateApkAndInstall(file: File, expectedCode: Long, expectedName: String, expectedSha256: String) {
         showAnimatedResultPopup(true, "UNDUHAN SELESAI", "File update berhasil diunduh. Memeriksa paket dan keamanannya…", file.name)
         Thread {
             try {
                 require(file.extension.equals("apk", true)) { "File dari link bukan berformat .apk. Google Drive mungkin mengirim halaman konfirmasi HTML." }
                 require(file.length() > 100_000L) { "Ukuran file terlalu kecil untuk APK yang valid." }
-                val archive = packageManager.getPackageArchiveInfo(file.absolutePath, 0)
-                    ?: throw IllegalStateException("File yang diunduh bukan APK Android yang valid.")
+                val signingFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+                val archive = packageManager.getPackageArchiveInfo(file.absolutePath, signingFlag)
+                    ?: throw IllegalStateException("File yang diunduh bukan APK Android yang valid. Server mungkin mengirim halaman HTML, 404, atau ZIP.")
                 require(archive.packageName == packageName) {
-                    "Package APK tidak cocok. Diharapkan $packageName, tetapi file berisi ${archive.packageName}."
+                    "Package APK tidak cocok. Diharapkan $packageName, tetapi file berisi ${archive.packageName}. Build APK dengan applicationId $packageName."
                 }
                 val archiveCode = packageInfoVersionCode(archive)
-                require(archiveCode > currentInstalledVersionCode()) { "APK yang diunduh bukan versi lebih baru dari aplikasi terpasang." }
-                if (expectedCode > 0L) require(archiveCode >= expectedCode) { "APK hanya build $archiveCode, sedangkan admin mengatur build $expectedCode." }
+                val installedCode = currentInstalledVersionCode()
+                require(archiveCode > installedCode) {
+                    "Version Code APK ($archiveCode) tidak lebih tinggi dari versi terpasang ($installedCode). Naikkan versionCode di app/build.gradle.kts lalu build ulang APK."
+                }
+                if (expectedCode > 0L) require(archiveCode == expectedCode) {
+                    "Version Code APK adalah $archiveCode, tetapi Admin mengatur $expectedCode. Samakan Latest Version Code dengan versionCode di APK."
+                }
+                val installedInfo = packageManager.getPackageInfo(packageName, signingFlag)
+                val installedSigners = signingCertificateDigests(installedInfo)
+                val downloadedSigners = signingCertificateDigests(archive)
+                require(installedSigners.isNotEmpty() && downloadedSigners.isNotEmpty()) {
+                    "Sertifikat penandatangan APK tidak dapat dibaca. Build ulang APK dengan signing configuration yang valid."
+                }
+                require(installedSigners == downloadedSigners) {
+                    "Tanda tangan APK berbeda dari aplikasi yang terpasang. GitHub Actions mungkin memakai debug keystore baru. Gunakan keystore tetap yang sama untuk setiap build. Jika aplikasi lama dibuat dengan debug key sementara, instal rilis stable-key pertama secara manual satu kali."
+                }
                 if (expectedSha256.isNotBlank()) {
                     require(expectedSha256.matches(Regex("^[a-fA-F0-9]{64}$"))) { "SHA-256 dari admin tidak valid." }
                     val actualSha = sha256Of(file)
@@ -1239,9 +1308,14 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(-1, -2))
 
         if (updateRequired) {
-            val download = primaryButton("UNDUH & PERBARUI APLIKASI  →") {
-                startInAppUpdateDownload(remote.updateUrl, maxOf(remoteLatestVersionCode, remote.requiredVersion), remoteLatestVersionName, remoteUpdateSha256)
+            val download = primaryButton(if (remote.updateUrl.startsWith("https://", true)) "UNDUH & PERBARUI APLIKASI  →" else "LINK UPDATE BELUM DISEDIAKAN") {
+                if (remote.updateUrl.startsWith("https://", true)) {
+                    startInAppUpdateDownload(remote.updateUrl, maxOf(remoteLatestVersionCode, remote.requiredVersion), remoteLatestVersionName, remoteUpdateSha256)
+                } else {
+                    showAnimatedResultPopup(false, "LINK UPDATE BELUM ADA", "Admin belum memasukkan link APK langsung.", "Hubungi admin untuk menerbitkan Release APK terlebih dahulu.")
+                }
             }
+            download.isEnabled = remote.updateUrl.startsWith("https://", true)
             panel.addView(download, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(5) })
         } else if (remote.updateUrl.startsWith("https://", true)) {
             panel.addView(makeSecondaryButton("UNDUH PEMBARUAN DI DALAM APLIKASI") {
