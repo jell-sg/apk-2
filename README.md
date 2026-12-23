@@ -54,3 +54,8 @@ After a successful extraction/install, the app sends the ZIP file name and times
 4. Keep the existing `RYUZA_SIGNING_BUNDLE` GitHub Actions secret unchanged.
 
 The Admin page separates healthy, error, recovering/attention, and offline devices. Detailed hardware fields are placed inside expandable cards to keep the page readable. Diagnostics are sent only for an authenticated license session; the app does not collect IMEI, phone numbers, contacts, file contents, or location.
+
+
+## v2.5.6 — Head & Skill Icon Repair
+
+Home now includes a Fix Ikon Hero & Skill card. Tapping it downloads the supplied GitHub Release ZIP with an iOS-style progress dialog, validates the download, then invokes the existing Shizuku scan/preview/extract pipeline. Unsupported ZIP layouts are rejected by the extractor validator.
