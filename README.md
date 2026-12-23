@@ -1,39 +1,31 @@
-Ryuza Official Script v2.5.1 — Extractor Recovery & Premium UI
+# Ryuza Official Script v2.5.2 — Single Secret Signing Setup
 
-Ryuza Official Script v2.5.1 — Extractor Recovery & Premium UI
-
-# Ryuza Official Script — v2.4.9
-
-Android app for Ryuza Official Script.
-
-## Identitas aplikasi
 - Package: `com.ryuzaofficialscriptml`
-- Version: `2.4.9` (versionCode `49`)
+- Version: `2.5.2` (versionCode `52`)
 - Firebase project: `skinml-8871f`
 
-## Perubahan v2.4.9
-- Label tombol notifikasi versi diubah menjadi **UNDUH VERSI TERBARU**.
-- Tombol tersebut membuka Saluran WhatsApp Ryuza Official terlebih dahulu; aplikasi tidak mengunduh atau memasang APK secara otomatis.
-- Pemeriksaan versi terbaru dan `minSupportedVersionCode` dari Firebase `/appControl` tetap dipertahankan.
-- Admin tetap memiliki pengaturan versi minimum, pengelolaan serial key, pemantauan perangkat, total HP login, dan pengumuman.
-- Shizuku extractor hotfix tetap disertakan.
+## Signing setup paling sederhana (sekali saja)
 
-## Publishing the new version notice
-Setelah rilis, atur `appControl/latestVersionCode` menjadi `49` dan `appControl/latestVersionName` menjadi `2.4.9`. Atur `minSupportedVersionCode` sesuai kebijakan; gunakan `0` untuk menonaktifkan batas wajib.
+Project ini hanya memerlukan **satu GitHub Actions Secret**: `RYUZA_SIGNING_BUNDLE`.
 
-## Penting untuk APK lama
-APK lama yang masih memiliki tombol **UNDUH & PERBARUI APLIKASI** (misalnya build yang memakai updater langsung v2.4.3) menyimpan teks dan tindakan tombol di dalam kode APK. Teks serta tujuan tombol pada binary lama tidak dapat diubah hanya melalui Firebase. Jangan mengganti field `updateUrl` milik updater lama dengan URL WhatsApp: updater tersebut menganggap `updateUrl` sebagai file APK dan akan gagal mengunduh halaman WhatsApp. Pengguna APK lama perlu memasang build yang sudah diperbarui ini terlebih dahulu agar tombol baru berlaku.
+1. Ekstrak project ZIP di PC Windows.
+2. Klik kanan `tools/Create-Ryuza-SigningBundle.ps1` lalu jalankan dengan PowerShell (atau buka PowerShell di folder project dan jalankan `powershell -ExecutionPolicy Bypass -File .\tools\Create-Ryuza-SigningBundle.ps1`). Script memerlukan Android Studio/JDK 17 agar `keytool` tersedia.
+3. Script membuat `ryuza-release.jks`, membuat backup password, dan menyalin bundle Base64 ke clipboard.
+4. Di GitHub buka **Settings → Secrets and variables → Actions → New repository secret**.
+5. Isi Name dengan `RYUZA_SIGNING_BUNDLE`, paste Value dari clipboard, lalu Save.
+6. Jalankan workflow baru di tab **Actions**. Summary harus menampilkan `Stable signing enabled`.
 
-Untuk memberi kabar pada APK lama yang mendukung `/appNotifications`, gunakan menu **Pengumuman** di Admin dan sertakan tautan Saluran WhatsApp dalam isi pesan. Dukungan klik langsung ke tautan bergantung pada kode APK lama tersebut.
+Script juga membuat `RYUZA-SIGNING-BACKUP-KEEP-PRIVATE.txt`. Simpan file backup dan `ryuza-release.jks` di tempat aman. **Jangan upload keduanya ke repository publik, jangan kirim lewat chat, dan jangan bagikan ke orang lain.** Jangan pernah jalankan script lagi untuk mengganti kunci kecuali memang sengaja melakukan migrasi sertifikat.
 
-## Build official APK
-Gunakan GitHub Actions. Konfigurasikan repository secrets berikut dengan keystore permanen yang sama dengan APK terpasang:
-- `RYUZA_KEYSTORE_BASE64`
-- `RYUZA_KEYSTORE_PASSWORD`
-- `RYUZA_KEY_ALIAS`
-- `RYUZA_KEY_PASSWORD`
+## PENTING: kunci lama tidak tersedia
 
-Jangan memakai debug key baru untuk rilis produksi.
+Karena keystore lama hilang, kunci baru ini menjadi identitas tanda tangan permanen mulai build ini. APK yang sudah terpasang dengan sertifikat lama **tidak bisa diperbarui langsung** dengan APK bertanda tangan baru. Untuk migrasi pertama, pengguna harus menyimpan serial key, uninstall APK lama, lalu memasang APK 2.5.2 yang baru dan login kembali. Data serial key yang tersimpan di Firebase tidak dihapus, tetapi data lokal aplikasi akan terhapus. Setelah build 2.5.2 bertanda tangan baru terpasang, semua pembaruan berikutnya dapat dipasang normal selama keystore yang sama dipakai.
 
-## Pengaturan versi minimum
-Buka Admin → **Versi Minimum**. Isi `latestVersionCode`, `latestVersionName`, dan `minSupportedVersionCode`, lalu simpan. Build yang lebih kecil dari batas minimum akan menampilkan pemberitahuan wajib update. Tombol **UNDUH VERSI TERBARU** membuka Saluran WhatsApp Ryuza Official. Nilai minimum `0` menonaktifkan kewajiban update.
+## Release
+
+- Workflow PR hanya menjalankan debug validation.
+- Push/tag/release/manual workflow membutuhkan secret `RYUZA_SIGNING_BUNDLE`. Tidak ada fallback debug untuk release.
+- Build release menggunakan persistent JKS yang diambil dari bundle secret.
+- APK release mencantumkan fingerprint sertifikat yang sama untuk pemeriksaan tanda tangan aplikasi.
+
+Jika Actions melaporkan `Missing GitHub Actions secret: RYUZA_SIGNING_BUNDLE`, periksa nama secret dan pastikan secret dibuat di repository `jell-sg/apk-2`.
