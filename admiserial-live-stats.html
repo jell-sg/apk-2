@@ -80,8 +80,8 @@ button,input,textarea{font:inherit}button{cursor:pointer}.wrap{width:min(1440px,
 <section class="panel" id="appControlPanel">
   <div class="section-title"><div><h3>Rilis & Update APK</h3><p class="sub">Satu tempat untuk menyiapkan link APK, mengecek asset Release, dan menerbitkan pengaturan update ke aplikasi.</p></div><span class="status">UPDATE CENTER</span></div>
   <div class="grid">
-    <label class="field"><span>1 · NAMA VERSI</span><input id="latestVersionName" maxlength="32" placeholder="2.4.5"></label>
-    <label class="field"><span>2 · VERSION CODE APK</span><input id="latestVersionCode" type="number" min="1" step="1" placeholder="45"></label>
+    <label class="field"><span>1 · NAMA VERSI</span><input id="latestVersionName" maxlength="32" placeholder="2.4.6"></label>
+    <label class="field"><span>2 · VERSION CODE APK</span><input id="latestVersionCode" type="number" min="1" step="1" placeholder="46"></label>
     <label class="field"><span>3 · VERSION CODE MINIMUM</span><input id="minSupportedVersionCode" type="number" min="0" step="1" placeholder="0"></label>
     <div class="field" style="justify-content:end"><span>AKSI CEPAT</span><button class="btn secondary" id="setMinVersionBtn" type="button">WAJIBKAN VERSI INI</button></div>
   </div>
@@ -90,7 +90,7 @@ button,input,textarea{font:inherit}button{cursor:pointer}.wrap{width:min(1440px,
     <h3 style="font-size:13px">Buat link GitHub Release</h3>
     <p class="sub">Pakai file APK yang dilampirkan di halaman Releases, bukan ZIP Artifact dari tab Actions.</p>
     <div class="grid">
-      <label class="field"><span>TAG RELEASE</span><input id="githubReleaseTag" maxlength="80" value="v2.4.5" placeholder="v2.4.5"></label>
+      <label class="field"><span>TAG RELEASE</span><input id="githubReleaseTag" maxlength="80" value="v2.4.6" placeholder="v2.4.6"></label>
       <label class="field"><span>NAMA FILE APK DI RELEASE</span><input id="githubAssetName" maxlength="120" value="app-debug.apk" placeholder="app-release.apk"></label>
     </div>
     <div class="row"><button class="btn secondary" id="buildGithubUrlBtn" type="button">BUAT LINK OTOMATIS</button><button class="btn secondary" id="checkUpdateLinkBtn" type="button">CEK LINK RELEASE</button></div>
@@ -208,8 +208,8 @@ function parseGithubReleaseUrl(raw){
 }
 function renderAppControl(config){
  currentAppControl=config||{};
- $('latestVersionCode').value=config.latestVersionCode??45;
- $('latestVersionName').value=config.latestVersionName??'2.4.5';
+ $('latestVersionCode').value=config.latestVersionCode??46;
+ $('latestVersionName').value=config.latestVersionName??'2.4.6';
  $('minSupportedVersionCode').value=config.minSupportedVersionCode??0;
  $('updateUrl').value=config.updateUrl||'';
  $('updateSha256').value=config.updateSha256||'';

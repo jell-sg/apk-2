@@ -1,7 +1,7 @@
-# Ryuza Official Script v2.4.5
+# Ryuza Official Script v2.4.6
 
 Package: `com.ryuzaofficialscriptml`  
-Version: `2.4.5` · Version Code: `45`
+Version: `2.4.6` · Version Code: `46`
 
 ## Update Center (recommended release flow)
 1. Build a new APK with a versionCode higher than the currently installed app.
@@ -37,11 +37,11 @@ Encode the keystore as Base64 and save its output in GitHub Secrets as `RYUZA_KE
 
 Store the keystore and passwords safely. Never lose the keystore; Android requires the same signing certificate for in-place updates. If the currently installed app was signed with a different temporary debug key, the first permanent-key release may require uninstalling that debug build once, then installing the permanent-key release and logging in again.
 
-See `CHANGELOG-v2.4.5.md` for this update.
+See `CHANGELOG-v2.4.6.md` for this update.
 
 
 ## Gunakan link Release yang sudah ada
 
 Link yang pernah diberikan untuk tag `12` dan asset `app-debug.apk` dapat dimasukkan di kolom **LINK DOWNLOAD APK**. Admin akan mengenali tag dan nama file secara otomatis saat link ditempel. Tekan **CEK LINK RELEASE** untuk memeriksa bahwa asset itu ada. Link ini hanya lolos pemeriksaan awal; APK tetap harus memiliki package `com.ryuzaofficialscriptml`, versionCode yang sama dengan angka Admin, versionCode lebih tinggi dari aplikasi terpasang, dan sertifikat yang sama.
 
-Untuk menerbitkan rilis berikutnya dengan cara paling mudah: buka GitHub → Releases → Draft a new release, pilih tag baru (misalnya `v2.4.5`), lalu Publish release. Workflow juga dipicu oleh event `release.published`, kemudian mengunggah APK dan checksum ke rilis tersebut.
+Untuk menerbitkan rilis berikutnya dengan cara paling mudah: buka GitHub → Releases → Draft a new release, pilih tag baru (misalnya `v2.4.6`), lalu Publish release. Workflow juga dipicu oleh event `release.published`, kemudian mengunggah APK dan checksum ke rilis tersebut.

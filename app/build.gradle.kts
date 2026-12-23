@@ -160,8 +160,8 @@ android {
         applicationId = "com.ryuzaofficialscriptml"
         minSdk = 26
         targetSdk = 36
-        versionCode = 45
-        versionName = "2.4.5"
+        versionCode = 46
+        versionName = "2.4.6"
     }
 }
 

@@ -264,9 +264,9 @@ class MainActivity : Activity() {
         if (isBinding && extractService == null) {
             isBinding = false
             try { Shizuku.unbindUserService(serviceArgs, serviceConnection, true) } catch (_: Exception) { }
-            setStatus("Server Shizuku aktif, tetapi layanan extractor gagal dimulai. Tekan CEK / HUBUNGKAN SHIZUKU untuk mencoba lagi.", false)
+            setStatus("Server Shizuku aktif, tetapi extractor tidak merespons. Layanan lama dibersihkan; tekan CEK / HUBUNGKAN SHIZUKU untuk mencoba lagi.", false)
             restoreScannerControls()
-            Toast.makeText(this, "Layanan extractor tidak merespons. Coba hubungkan ulang.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Extractor timeout. Coba hubungkan ulang Shizuku.", Toast.LENGTH_LONG).show()
         }
     }
     private val binderReceivedListener: Shizuku.OnBinderReceivedListener = Shizuku.OnBinderReceivedListener {
@@ -355,7 +355,8 @@ class MainActivity : Activity() {
             .daemon(false)
             .processNameSuffix("ryuza_extract")
             .debuggable(false)
-            .version(24)
+            // Increment UserService version so Shizuku discards any stale v24 process.
+            .version(25)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -915,7 +916,7 @@ private fun normalizeUpdateDownloadUrl(raw: String): String {
                 setTitle("Ryuza Official $safeVersion")
                 setDescription("Mengunduh pembaruan aplikasi Ryuza Official")
                 setMimeType("application/vnd.android.package-archive")
-                addRequestHeader("User-Agent", "RyuzaOfficial-Updater/2.4.5")
+                addRequestHeader("User-Agent", "RyuzaOfficial-Updater/2.4.6")
                 addRequestHeader("Accept", "application/vnd.android.package-archive,application/octet-stream,*/*")
                 setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 setAllowedOverMetered(true)

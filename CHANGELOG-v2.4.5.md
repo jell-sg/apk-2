@@ -19,3 +19,9 @@
 - Version code: `45`
 
 Important: use the same persistent signing keystore for every release. Debug APKs produced by different GitHub runners may have different signatures and cannot update one another.
+
+
+## Hotfix layanan Shizuku extractor
+- Implementasi `destroy()` kini menghentikan proses UserService secara benar.
+- Versi internal UserService dinaikkan ke 25 untuk memaksa pembuatan proses baru dan menghindari reuse proses extractor lama yang macet.
+- Pesan timeout dibuat lebih jelas. Versi APK tetap 2.4.5 sampai seluruh bug selesai diperiksa.

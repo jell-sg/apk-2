@@ -507,5 +507,16 @@ class ExtractUserService : IExtractService.Stub() {
     }
 
 
-    override fun destroy() { }
+    /**
+     * Shizuku calls this reserved transaction when the UserService is removed or
+     * replaced. The old empty implementation left the shell-side process alive,
+     * which could make a later bind reuse a stale/unresponsive extractor.
+     */
+    override fun destroy() {
+        try {
+            System.exit(0)
+        } catch (_: Throwable) {
+            android.os.Process.killProcess(android.os.Process.myPid())
+        }
+    }
 }
