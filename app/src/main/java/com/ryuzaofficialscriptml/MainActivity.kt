@@ -1797,7 +1797,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(16), 0, dp(10))
         }
         edition.addView(pill("NEBULA CONTROL CENTER", Color.rgb(45, 36, 91), Color.rgb(211, 199, 255)))
-        edition.addView(label("  •  V2.4.3", 8f, Color.rgb(123, 146, 187), true))
+        edition.addView(label("  •  V2.4.4", 8f, Color.rgb(123, 146, 187), true))
         content.addView(edition)
 
         val hero = LinearLayout(this).apply {
@@ -3122,7 +3122,7 @@ class MainActivity : Activity() {
         supportCard.addView(sectionTitle("TENTANG & DUKUNGAN"))
         supportCard.addView(label("Terima kasih sudah menggunakan Ryuza Official.", 11f, Color.rgb(175, 187, 213), false).apply { setPadding(0, dp(9), 0, dp(10)) })
         supportCard.addView(makeSecondaryButton("♡   Dukung Ryuza Official") { showSupportDialog() })
-        supportCard.addView(label("RYUZA OFFICIAL  •  NEBULA STUDIO  •  v2.4.3", 9f, Color.rgb(139, 151, 190), true).apply {
+        supportCard.addView(label("RYUZA OFFICIAL  •  NEBULA STUDIO  •  v2.4.4", 9f, Color.rgb(139, 151, 190), true).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(15), 0, 0)
         })
         content.addView(supportCard, params(top = 12))
@@ -4549,12 +4549,6 @@ class MainActivity : Activity() {
         statusText.setTextColor(if (success) Color.rgb(180, 231, 211) else Color.rgb(255, 171, 158))
     }
 
-    private fun formatBytes(value: Long): String = when {
-        value >= 1024L * 1024L * 1024L -> String.format("%.2f GB", value / (1024.0 * 1024.0 * 1024.0))
-        value >= 1024L * 1024L -> String.format("%.1f MB", value / (1024.0 * 1024.0))
-        value >= 1024L -> String.format("%.0f KB", value / 1024.0)
-        else -> "$value B"
-    }
 
     private fun card() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL

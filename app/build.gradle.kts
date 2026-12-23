@@ -67,6 +67,64 @@ tasks.configureEach {
         dependsOn(cleanDuplicateDrawableImageResources)
     }
 }
+
+// GitHub's web upload does not remove files that were deleted from a newer ZIP.
+// Remove legacy package sources left behind by the old applicationId before AIDL/Kotlin compile.
+val cleanLegacyPackageSources = tasks.register("cleanLegacyPackageSources") {
+    group = "build setup"
+    description = "Removes stale source and AIDL files from the old com.zipbuddy.extractor package."
+
+    doLast {
+        val legacyDirs = listOf(
+            file("src/main/java/com/zipbuddy/extractor"),
+            file("src/main/kotlin/com/zipbuddy/extractor"),
+            file("src/main/aidl/com/zipbuddy/extractor")
+        )
+        legacyDirs.forEach { legacyDir ->
+            if (legacyDir.exists()) {
+                if (!legacyDir.deleteRecursively()) {
+                    throw GradleException("Unable to remove stale legacy package directory: ${legacyDir.absolutePath}")
+                }
+                logger.lifecycle("Removed stale legacy package directory: ${legacyDir.relativeTo(projectDir)}")
+            }
+        }
+    }
+}
+
+// Fail early if an old MainActivity or duplicate formatBytes helper is reintroduced.
+val verifyRyuzaSourceLayout = tasks.register("verifyRyuzaSourceLayout") {
+    group = "verification"
+    description = "Verifies there is one MainActivity and one formatBytes helper."
+    dependsOn(cleanLegacyPackageSources)
+
+    doLast {
+        val mainActivities = fileTree("src/main") {
+            include("**/MainActivity.kt")
+        }.files
+        if (mainActivities.size != 1) {
+            throw GradleException("Expected exactly one MainActivity.kt under app/src/main, found ${mainActivities.size}: ${mainActivities.joinToString()}")
+        }
+
+        val mainActivityText = mainActivities.single().readText()
+        val formatBytesCount = Regex("""private\s+fun\s+formatBytes\s*\(\s*value\s*:\s*Long\s*\)""")
+            .findAll(mainActivityText).count()
+        if (formatBytesCount != 1) {
+            throw GradleException("Expected exactly one formatBytes(value: Long) helper in MainActivity.kt, found $formatBytesCount")
+        }
+
+        logger.lifecycle("Ryuza source layout verified: one MainActivity and one formatBytes helper.")
+    }
+}
+
+// Attach cleanup to compilation tasks so stale files from an older repository upload cannot compile.
+tasks.configureEach {
+    val isSourceCompileTask = name.startsWith("compile") && (
+        name.endsWith("Kotlin") || name.endsWith("JavaWithJavac") || name.endsWith("Aidl")
+    )
+    if (isSourceCompileTask) {
+        dependsOn(verifyRyuzaSourceLayout)
+    }
+}
 android {
     signingConfigs {
         if (!releaseKeystorePath.isNullOrBlank()) {
@@ -102,8 +160,8 @@ android {
         applicationId = "com.ryuzaofficialscriptml"
         minSdk = 26
         targetSdk = 36
-        versionCode = 43
-        versionName = "2.4.3"
+        versionCode = 44
+        versionName = "2.4.4"
     }
 }
 

@@ -1,4 +1,4 @@
-# Ryuza Official Script v2.4.3
+# Ryuza Official Script v2.4.4
 
 UI Nebula Dark dengan Update Center di dalam aplikasi, pengunduh APK bergaya iOS, verifikasi paket/versi/checksum, package ID Ryuza, dan monitoring perangkat.
 
@@ -69,7 +69,7 @@ Admin sets `appControl/latestVersionCode`, `latestVersionName`, `minSupportedVer
 
 ## Update APK langsung dari aplikasi (v2.4.3)
 1. Di dashboard admin, buka **Kontrol Aplikasi**.
-2. Isi `latestVersionCode` (rilis ini: `43`) dan `latestVersionName` (`2.4.3`).
+2. Isi `latestVersionCode` (rilis ini: `44`) dan `latestVersionName` (`2.4.4`).
 3. Tempel link Google Drive berbagi publik atau direct HTTPS APK. Untuk Google Drive, atur akses file menjadi **Siapa saja yang memiliki link — Viewer**. Link yang hanya dapat dibuka setelah login tidak dapat diunduh oleh Download Manager.
 4. Opsional: isi SHA-256 APK. Di Windows PowerShell, jalankan `Get-FileHash .\Ryuza.apk -Algorithm SHA256` lalu salin nilai Hash.
 5. Isi `minSupportedVersionCode` dengan `0` untuk update opsional, atau `43` untuk mewajibkan build 43 ke atas.
@@ -92,3 +92,13 @@ Tambahkan empat GitHub Actions Secrets pada repository → Settings → Secrets 
 - `RYUZA_KEY_PASSWORD` — password key.
 
 Jangan pernah commit file `.jks` atau password ke repository. Simpan cadangan keystore dengan aman; jika hilang, APK berikutnya tidak bisa memperbarui instalasi yang ditandatangani dengan key tersebut. Tanpa empat secrets, workflow membuat APK debug untuk uji coba saja dan menampilkan peringatan pada ringkasan Actions. Jika sebelumnya menginstal APK debug dari runner GitHub yang berbeda, pasang rilis bertanda tangan stabil sebagai instalasi awal (mungkin perlu uninstall APK debug lama terlebih dahulu), lalu update berikutnya dapat dilakukan dari dalam aplikasi.
+
+
+## v2.4.4 — Kotlin compile and stale package cleanup
+
+- Removed duplicate `formatBytes(value: Long)` declaration from `MainActivity.kt`; one locale-stable helper remains.
+- Added `verifyRyuzaSourceLayout` to fail before compilation if more than one `MainActivity.kt` or `formatBytes` helper exists.
+- Added `cleanLegacyPackageSources` and attached it to Kotlin, Java, and AIDL compile tasks. It removes stale `com.zipbuddy.extractor` files that may remain when new files are uploaded over an existing GitHub repository without deleting old paths.
+- Bumped Android `versionCode` to 44 and `versionName` to 2.4.4.
+
+For the first build after this update, upload the project over the existing repository as usual. The Gradle preflight removes legacy package directories in the runner before compiling.
