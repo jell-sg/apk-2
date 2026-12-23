@@ -1,7 +1,7 @@
-# Ryuza Official Script v2.5.2 — Single Secret Signing Setup
+# Ryuza Official Script v2.5.3 — Shizuku Bind Reliability Fix
 
 - Package: `com.ryuzaofficialscriptml`
-- Version: `2.5.2` (versionCode `52`)
+- Version: `2.5.3` (versionCode `53`)
 - Firebase project: `skinml-8871f`
 
 ## Signing setup paling sederhana (sekali saja)
@@ -29,3 +29,11 @@ Karena keystore lama hilang, kunci baru ini menjadi identitas tanda tangan perma
 - APK release mencantumkan fingerprint sertifikat yang sama untuk pemeriksaan tanda tangan aplikasi.
 
 Jika Actions melaporkan `Missing GitHub Actions secret: RYUZA_SIGNING_BUNDLE`, periksa nama secret dan pastikan secret dibuat di repository `jell-sg/apk-2`.
+
+
+## Perbaikan Shizuku v2.5.3
+
+- UserService version bumped to 27 so Shizuku recreates the extractor process instead of reusing an older instance.
+- UserService bind timeout extended from 12 to 30 seconds for slower devices.
+- Binder health handshake timeout extended from 4 to 8 seconds.
+- Automatic reconnect now retries up to 3 times with a longer shutdown gap between retries.
