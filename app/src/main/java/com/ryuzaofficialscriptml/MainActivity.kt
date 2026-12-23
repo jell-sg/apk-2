@@ -7,6 +7,7 @@ import android.app.AlertDialog
 import android.app.Dialog
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.DownloadManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.IntentFilter
@@ -21,10 +22,12 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.os.Environment
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.provider.OpenableColumns
 import android.provider.Settings
+import androidx.core.content.FileProvider
 import android.graphics.BitmapFactory
 import android.graphics.Bitmap
 import android.util.LruCache
@@ -52,6 +55,7 @@ import org.json.JSONObject
 import rikka.shizuku.Shizuku
 import java.io.File
 import java.io.FileOutputStream
+import java.io.FileInputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.KeyStore
@@ -137,6 +141,28 @@ class MainActivity : Activity() {
     @Volatile private var licenseCheckInProgress = false
     @Volatile private var remoteControlBlocked = false
     private var remoteControlSerial = ""
+    @Volatile private var remoteLatestVersionCode = 0L
+    @Volatile private var remoteLatestVersionName = ""
+    @Volatile private var remoteUpdateUrl = ""
+    @Volatile private var remoteUpdateSha256 = ""
+    private var updateSettingsStatus: TextView? = null
+    private var updateSettingsButton: Button? = null
+    private var activeUpdateDownloadId = -1L
+    private var activeUpdateFileName = ""
+    private var activeUpdateTargetCode = 0L
+    private var activeUpdateTargetName = ""
+    private var activeUpdateSha256 = ""
+    private var updateProgressDialog: Dialog? = null
+    private var updateProgressBar: ProgressBar? = null
+    private var updateProgressPercent: TextView? = null
+    private var updateProgressDetail: TextView? = null
+    private var updateProgressSpeed: TextView? = null
+    private var updateProgressStatus: TextView? = null
+    private var updatePollRunnable: Runnable? = null
+    private var updateLastBytes = 0L
+    private var updateLastSampleAt = 0L
+    private var pendingInstallFile: File? = null
+    private var installLaunchInProgress = false
     private var notificationButton: TextView? = null
     private var adminNotices: List<AdminNotice> = emptyList()
     private var notificationsFetchInProgress = false
@@ -364,6 +390,9 @@ class MainActivity : Activity() {
         try { catalogImageExecutor.shutdownNow() } catch (_: Exception) { }
         progressDialog?.dismiss()
         progressDialog = null
+        updatePollRunnable?.let { mainHandler.removeCallbacks(it) }
+        updateProgressDialog?.dismiss()
+        updateProgressDialog = null
         resultPopupDialog?.dismiss()
         resultPopupDialog = null
         Shizuku.removeRequestPermissionResultListener(permissionListener)
@@ -380,6 +409,13 @@ class MainActivity : Activity() {
         super.onResume()
         activityInForeground = true
         applyImmersiveMode()
+        restorePendingUpdateDownload()
+        pendingInstallFile?.let { file ->
+            if (file.exists() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && packageManager.canRequestPackageInstalls() && !installLaunchInProgress) {
+                pendingInstallFile = null
+                mainHandler.post { installDownloadedUpdate(file) }
+            }
+        }
         if (::pageHost.isInitialized && selectedPage == 0) startHomeLogoAnimations()
         if (licenseVerified) {
             startPresenceHeartbeat()
@@ -654,12 +690,18 @@ class MainActivity : Activity() {
                 // Server-controlled maintenance and mandatory-update gate.
                 // The node contains only public release metadata and is readable by active license users.
                 val appControl = firebaseGet("$firebaseDatabaseUrl/appControl.json", idToken)
-                val currentVersionCode = packageManager.getPackageInfo(packageName, 0).versionCode.toLong()
+                val currentVersionCode = currentInstalledVersionCode()
                 val latestVersionCode = appControl.optLong("latestVersionCode", 0L)
                 val minimumVersionCode = appControl.optLong("minSupportedVersionCode", 0L)
                 val updateUrl = appControl.optString("updateUrl", "").trim()
+                val updateSha256 = appControl.optString("updateSha256", "").trim().lowercase(Locale.ROOT)
                 val updateMessage = appControl.optString("updateMessage", "Versi aplikasi ini sudah tidak didukung. Perbarui untuk melanjutkan.")
                 val maintenanceMessage = appControl.optString("maintenanceMessage", "Aplikasi sedang dalam pemeliharaan. Silakan coba lagi nanti.")
+                remoteLatestVersionCode = latestVersionCode
+                remoteLatestVersionName = appControl.optString("latestVersionName", "")
+                remoteUpdateUrl = updateUrl
+                remoteUpdateSha256 = updateSha256
+                runOnUiThread { updateRemoteUpdateSettingsUi() }
                 if (appControl.optBoolean("maintenanceEnabled", false)) {
                     throw RemoteControlException("MAINTENANCE", maintenanceMessage, updateUrl, latestVersionCode)
                 }
@@ -720,6 +762,435 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    private fun installedVersionName(): String = try {
+        packageManager.getPackageInfo(packageName, 0).versionName ?: "-"
+    } catch (_: Exception) { "-" }
+
+    @Suppress("DEPRECATION")
+    private fun packageInfoVersionCode(info: android.content.pm.PackageInfo): Long =
+        if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+
+    private fun currentInstalledVersionCode(): Long =
+        packageInfoVersionCode(packageManager.getPackageInfo(packageName, 0))
+
+    private fun updateRemoteUpdateSettingsUi() {
+        val status = updateSettingsStatus ?: return
+        val button = updateSettingsButton ?: return
+        val installed = try { currentInstalledVersionCode() } catch (_: Exception) { 0L }
+        val latest = remoteLatestVersionCode
+        val latestName = remoteLatestVersionName.ifBlank { "build $latest" }
+        status.text = if (latest > installed) {
+            "Versi terpasang: ${installedVersionName()} (build $installed)\nVersi tersedia: $latestName (build $latest)"
+        } else {
+            "Versi terpasang: ${installedVersionName()} (build $installed)\nAplikasi sudah menggunakan versi terbaru."
+        }
+        button.text = if (latest > installed) "UNDUH & PERBARUI  →" else "PERIKSA PEMBARUAN"
+        button.isEnabled = remoteUpdateUrl.startsWith("https://", true) || latest <= installed
+        button.setOnClickListener {
+            tapFeedback(button)
+            if (latest > installed) {
+                startInAppUpdateDownload(remoteUpdateUrl, latest, latestName, remoteUpdateSha256)
+            } else {
+                refreshUpdateMetadataAndOffer()
+            }
+        }
+    }
+
+    private fun refreshUpdateMetadataAndOffer() {
+        val token = activeLicenseIdToken
+        if (token.isNullOrBlank()) {
+            Toast.makeText(this, "Login dengan serial key aktif untuk memeriksa pembaruan.", Toast.LENGTH_LONG).show()
+            return
+        }
+        Toast.makeText(this, "Memeriksa versi terbaru…", Toast.LENGTH_SHORT).show()
+        Thread {
+            try {
+                val config = firebaseGet("$firebaseDatabaseUrl/appControl.json", token)
+                remoteLatestVersionCode = config.optLong("latestVersionCode", 0L)
+                remoteLatestVersionName = config.optString("latestVersionName", "")
+                remoteUpdateUrl = config.optString("updateUrl", "").trim()
+                remoteUpdateSha256 = config.optString("updateSha256", "").trim().lowercase(Locale.ROOT)
+                runOnUiThread {
+                    updateRemoteUpdateSettingsUi()
+                    if (remoteLatestVersionCode > currentInstalledVersionCode()) {
+                        Toast.makeText(this, "Pembaruan ${remoteLatestVersionName.ifBlank { "terbaru" }} tersedia.", Toast.LENGTH_LONG).show()
+                    } else {
+                        Toast.makeText(this, "Aplikasi sudah versi terbaru.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            } catch (error: Exception) {
+                runOnUiThread { showAnimatedResultPopup(false, "GAGAL MEMERIKSA UPDATE", "Tidak dapat mengambil informasi versi dari Firebase.", error.message.orEmpty()) }
+            }
+        }.start()
+    }
+
+    private fun normalizeUpdateDownloadUrl(raw: String): String {
+        val input = raw.trim()
+        val uri = Uri.parse(input)
+        require(uri.scheme.equals("https", true)) { "Link pembaruan harus menggunakan HTTPS." }
+        val host = (uri.host ?: "").lowercase(Locale.ROOT)
+        if (host == "drive.google.com" || host == "www.drive.google.com") {
+            val segments = uri.pathSegments
+            val fileIndex = segments.indexOf("d")
+            val fileId = when {
+                fileIndex >= 0 && fileIndex + 1 < segments.size -> segments[fileIndex + 1]
+                !uri.getQueryParameter("id").isNullOrBlank() -> uri.getQueryParameter("id")
+                else -> null
+            }
+            require(!fileId.isNullOrBlank()) { "Link Google Drive tidak berisi ID file. Gunakan link Bagikan file." }
+            return Uri.parse("https://drive.google.com/uc")
+                .buildUpon()
+                .appendQueryParameter("export", "download")
+                .appendQueryParameter("id", fileId)
+                .appendQueryParameter("confirm", "t")
+                .build().toString()
+        }
+        if (host == "dropbox.com" || host == "www.dropbox.com") {
+            return uri.buildUpon().clearQuery().apply {
+                uri.queryParameterNames.filterNot { it == "dl" }.forEach { key ->
+                    uri.getQueryParameters(key).forEach { value -> appendQueryParameter(key, value) }
+                }
+                appendQueryParameter("dl", "1")
+            }.build().toString()
+        }
+        return uri.toString()
+    }
+
+    private fun startInAppUpdateDownload(rawUrl: String, targetCode: Long, targetName: String, sha256: String) {
+        if (activeUpdateDownloadId > 0L) {
+            Toast.makeText(this, "Unduhan pembaruan sedang berjalan.", Toast.LENGTH_SHORT).show()
+            showUpdateDownloadDialog()
+            return
+        }
+        if (rawUrl.isBlank()) {
+            showAnimatedResultPopup(false, "LINK UPDATE BELUM ADA", "Admin belum memasukkan link APK terbaru.", "Buka dashboard admin dan isi LINK DOWNLOAD APK.")
+            return
+        }
+        try {
+            val downloadUrl = normalizeUpdateDownloadUrl(rawUrl)
+            val safeVersion = (targetName.ifBlank { "build$targetCode" }).replace(Regex("[^A-Za-z0-9._-]"), "_")
+            val fileName = "Ryuza-Official-$safeVersion.apk"
+            val destinationDir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                ?: throw IllegalStateException("Penyimpanan aplikasi tidak tersedia.")
+            File(destinationDir, fileName).takeIf { it.exists() }?.delete()
+            val request = DownloadManager.Request(Uri.parse(downloadUrl)).apply {
+                setTitle("Ryuza Official $safeVersion")
+                setDescription("Mengunduh pembaruan aplikasi Ryuza Official")
+                setMimeType("application/vnd.android.package-archive")
+                setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                setAllowedOverMetered(true)
+                setAllowedOverRoaming(false)
+                setDestinationInExternalFilesDir(this@MainActivity, Environment.DIRECTORY_DOWNLOADS, fileName)
+            }
+            val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
+            val queuedDownloadId = manager.enqueue(request)
+            require(queuedDownloadId > 0L) { "Android Download Manager menolak permintaan unduhan." }
+            activeUpdateDownloadId = queuedDownloadId
+            activeUpdateFileName = fileName
+            activeUpdateTargetCode = targetCode
+            activeUpdateTargetName = targetName
+            activeUpdateSha256 = sha256.trim().lowercase(Locale.ROOT)
+            prefs.edit()
+                .putLong("update_download_id", activeUpdateDownloadId)
+                .putString("update_file_name", activeUpdateFileName)
+                .putLong("update_target_code", activeUpdateTargetCode)
+                .putString("update_target_name", activeUpdateTargetName)
+                .putString("update_sha256", activeUpdateSha256)
+                .apply()
+            updateLastBytes = 0L
+            updateLastSampleAt = SystemClock.elapsedRealtime()
+            showUpdateDownloadDialog()
+            pollUpdateDownload()
+        } catch (error: Exception) {
+            clearUpdateDownloadState()
+            showAnimatedResultPopup(false, "GAGAL MEMULAI UPDATE", "Ryuza tidak dapat memulai unduhan APK.", error.message.orEmpty())
+        }
+    }
+
+    private fun showUpdateDownloadDialog() {
+        if (isFinishing || isDestroyed) return
+        updateProgressDialog?.dismiss()
+        val dialog = Dialog(this)
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(23), dp(24), dp(23), dp(20))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(25, 32, 61), Color.rgb(13, 23, 42))).apply {
+                cornerRadius = dp(27).toFloat()
+                setStroke(dp(1), Color.rgb(89, 102, 161))
+            }
+            elevation = dp(16).toFloat()
+        }
+        panel.addView(mascotBadge(66), LinearLayout.LayoutParams(dp(66), dp(66)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(12)
+        })
+        panel.addView(label("RYUZA UPDATE CENTER", 9f, Color.rgb(177, 164, 255), true).apply {
+            gravity = Gravity.CENTER; letterSpacing = .13f
+        })
+        panel.addView(label("Mengunduh pembaruan", 20f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(7), 0, dp(5))
+        })
+        panel.addView(label(activeUpdateTargetName.ifBlank { "Versi terbaru Ryuza Official" }, 11f, Color.rgb(176, 192, 222), false).apply {
+            gravity = Gravity.CENTER; setPadding(0, 0, 0, dp(18))
+        })
+        val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100; progress = 0; isIndeterminate = false
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(159, 132, 255))
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(46, 59, 91))
+        }
+        panel.addView(progress, LinearLayout.LayoutParams(-1, dp(9)))
+        val percent = label("0%", 23f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(13), 0, dp(4))
+        }
+        panel.addView(percent)
+        val detail = label("Menyiapkan unduhan…", 10f, Color.rgb(164, 181, 214), false).apply { gravity = Gravity.CENTER }
+        panel.addView(detail)
+        val speed = label("Menghubungkan ke server", 9f, Color.rgb(125, 146, 184), false).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(5), 0, dp(17))
+        }
+        panel.addView(speed)
+        val cancel = makeSecondaryButton("BATALKAN UNDUHAN") {
+            AlertDialog.Builder(this).setTitle("Batalkan pembaruan?")
+                .setMessage("Unduhan APK yang sedang berjalan akan dihentikan.")
+                .setNegativeButton("LANJUTKAN", null)
+                .setPositiveButton("BATALKAN") { _, _ -> cancelUpdateDownload() }
+                .show()
+        }
+        panel.addView(cancel, LinearLayout.LayoutParams(-1, dp(46)))
+        dialog.setContentView(panel)
+        dialog.setCancelable(false)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setLayout((resources.displayMetrics.widthPixels - dp(42)).coerceAtMost(dp(420)), WindowManager.LayoutParams.WRAP_CONTENT)
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(.72f)
+        }
+        updateProgressDialog = dialog
+        updateProgressBar = progress
+        updateProgressPercent = percent
+        updateProgressDetail = detail
+        updateProgressSpeed = speed
+        updateProgressStatus = detail
+        dialog.show()
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels - dp(42)).coerceAtMost(dp(420)), WindowManager.LayoutParams.WRAP_CONTENT)
+        panel.alpha = 0f; panel.translationY = dp(18).toFloat()
+        panel.animate().alpha(1f).translationY(0f).setDuration(260L).setInterpolator(DecelerateInterpolator()).start()
+    }
+
+    private fun pollUpdateDownload() {
+        updatePollRunnable?.let { mainHandler.removeCallbacks(it) }
+        val runnable = object : Runnable {
+            override fun run() {
+                val id = activeUpdateDownloadId
+                if (id <= 0L) return
+                val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
+                val cursor = manager.query(DownloadManager.Query().setFilterById(id))
+                if (cursor == null) {
+                    failUpdateDownload("Data unduhan tidak ditemukan di Download Manager.")
+                    return
+                }
+                var status = DownloadManager.STATUS_FAILED
+                var reason = 0
+                var downloaded = 0L
+                var total = -1L
+                cursor.use {
+                    if (!it.moveToFirst()) {
+                        failUpdateDownload("Unduhan pembaruan tidak ditemukan.")
+                        return
+                    }
+                    status = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                    reason = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
+                    downloaded = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+                    total = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+                }
+                val now = SystemClock.elapsedRealtime()
+                val elapsed = (now - updateLastSampleAt).coerceAtLeast(1L)
+                val speedBytes = ((downloaded - updateLastBytes).coerceAtLeast(0L) * 1000L) / elapsed
+                updateLastBytes = downloaded
+                updateLastSampleAt = now
+                val percent = if (total > 0L) ((downloaded * 100L) / total).toInt().coerceIn(0, 100) else 0
+                updateProgressBar?.isIndeterminate = total <= 0L
+                updateProgressBar?.progress = percent
+                updateProgressPercent?.text = if (total > 0L) "$percent%" else "…"
+                updateProgressDetail?.text = if (total > 0L) "${formatBytes(downloaded)} dari ${formatBytes(total)}" else "${formatBytes(downloaded)} telah diterima"
+                updateProgressSpeed?.text = "${formatBytes(speedBytes)}/detik  •  Unduhan aman di latar belakang"
+                when (status) {
+                    DownloadManager.STATUS_SUCCESSFUL -> {
+                        updatePollRunnable = null
+                        updateProgressDialog?.dismiss(); updateProgressDialog = null
+                        val directory = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                        val file = if (directory != null) File(directory, activeUpdateFileName) else null
+                        val expectedCode = activeUpdateTargetCode
+                        val expectedName = activeUpdateTargetName
+                        val expectedSha = activeUpdateSha256
+                        clearUpdateDownloadState(keepFile = true)
+                        if (file == null || !file.exists() || file.length() <= 0L) {
+                            showAnimatedResultPopup(false, "FILE UPDATE TIDAK DITEMUKAN", "Unduhan selesai tetapi file APK tidak tersedia.", "Coba gunakan link download langsung atau hosting lain.")
+                        } else {
+                            verifyUpdateApkAndInstall(file, expectedCode, expectedName, expectedSha)
+                        }
+                        return
+                    }
+                    DownloadManager.STATUS_FAILED -> {
+                        failUpdateDownload(downloadFailureReason(reason))
+                        return
+                    }
+                    DownloadManager.STATUS_PAUSED -> updateProgressDetail?.text = "Unduhan dijeda oleh sistem. Menunggu jaringan…"
+                    DownloadManager.STATUS_PENDING -> updateProgressDetail?.text = "Menunggu antrean Download Manager…"
+                    DownloadManager.STATUS_RUNNING -> updateProgressStatus?.text = "Sedang mengunduh file APK…"
+                }
+                updatePollRunnable = this
+                mainHandler.postDelayed(this, 400L)
+            }
+        }
+        updatePollRunnable = runnable
+        mainHandler.post(runnable)
+    }
+
+    private fun downloadFailureReason(reason: Int): String = when (reason) {
+        DownloadManager.ERROR_CANNOT_RESUME -> "Server memutus unduhan dan tidak mendukung resume. Coba ulangi."
+        DownloadManager.ERROR_DEVICE_NOT_FOUND -> "Penyimpanan tujuan tidak tersedia."
+        DownloadManager.ERROR_FILE_ALREADY_EXISTS -> "File update sudah ada. Hapus file lama atau ulangi unduhan."
+        DownloadManager.ERROR_FILE_ERROR -> "Terjadi kesalahan saat menyimpan file APK."
+        DownloadManager.ERROR_HTTP_DATA_ERROR -> "Data dari server tidak dapat dibaca. Pastikan link mengarah langsung ke file APK."
+        DownloadManager.ERROR_INSUFFICIENT_SPACE -> "Penyimpanan HP tidak cukup untuk mengunduh pembaruan."
+        DownloadManager.ERROR_TOO_MANY_REDIRECTS -> "Link update terlalu banyak mengalihkan halaman. Gunakan link APK langsung."
+        DownloadManager.ERROR_UNHANDLED_HTTP_CODE -> "Server menolak unduhan. Pastikan file dapat diakses publik tanpa login."
+        DownloadManager.ERROR_UNKNOWN -> "Unduhan gagal. Periksa link, koneksi, dan izin akses file."
+        else -> "Unduhan gagal (kode $reason). Untuk Google Drive, pastikan file disetel Siapa saja yang memiliki link dapat melihat."
+    }
+
+    private fun failUpdateDownload(message: String) {
+        updatePollRunnable?.let { mainHandler.removeCallbacks(it) }
+        updatePollRunnable = null
+        updateProgressDialog?.dismiss(); updateProgressDialog = null
+        clearUpdateDownloadState()
+        showAnimatedResultPopup(false, "UNDUHAN UPDATE GAGAL", message, "Coba link APK langsung HTTPS, GitHub Releases, atau Google Drive dengan akses publik.")
+    }
+
+    private fun cancelUpdateDownload() {
+        updatePollRunnable?.let { mainHandler.removeCallbacks(it) }
+        updatePollRunnable = null
+        if (activeUpdateDownloadId > 0L) {
+            try { (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).remove(activeUpdateDownloadId) } catch (_: Exception) { }
+        }
+        updateProgressDialog?.dismiss(); updateProgressDialog = null
+        clearUpdateDownloadState()
+        Toast.makeText(this, "Unduhan pembaruan dibatalkan.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun restorePendingUpdateDownload() {
+        if (activeUpdateDownloadId > 0L) return
+        val savedId = prefs.getLong("update_download_id", -1L)
+        if (savedId <= 0L) return
+        activeUpdateDownloadId = savedId
+        activeUpdateFileName = prefs.getString("update_file_name", "Ryuza-Official-Update.apk").orEmpty()
+        activeUpdateTargetCode = prefs.getLong("update_target_code", 0L)
+        activeUpdateTargetName = prefs.getString("update_target_name", "").orEmpty()
+        activeUpdateSha256 = prefs.getString("update_sha256", "").orEmpty()
+        showUpdateDownloadDialog()
+        pollUpdateDownload()
+    }
+
+    private fun clearUpdateDownloadState(keepFile: Boolean = false) {
+        if (!keepFile && activeUpdateFileName.isNotBlank()) {
+            getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)?.let { File(it, activeUpdateFileName).takeIf(File::exists)?.delete() }
+        }
+        activeUpdateDownloadId = -1L
+        activeUpdateFileName = ""
+        activeUpdateTargetCode = 0L
+        activeUpdateTargetName = ""
+        activeUpdateSha256 = ""
+        prefs.edit().remove("update_download_id").remove("update_file_name")
+            .remove("update_target_code").remove("update_target_name").remove("update_sha256").apply()
+    }
+
+    private fun formatBytes(value: Long): String {
+        if (value < 1024L) return "$value B"
+        val units = arrayOf("KB", "MB", "GB")
+        var amount = value.toDouble()
+        var index = -1
+        do { amount /= 1024.0; index++ } while (amount >= 1024.0 && index < units.lastIndex)
+        return String.format(Locale.US, "%.1f %s", amount, units[index.coerceIn(0, units.lastIndex)])
+    }
+
+    private fun verifyUpdateApkAndInstall(file: File, expectedCode: Long, expectedName: String, expectedSha256: String) {
+        showAnimatedResultPopup(true, "UNDUHAN SELESAI", "File update berhasil diunduh. Memeriksa paket dan keamanannya…", file.name)
+        Thread {
+            try {
+                require(file.extension.equals("apk", true)) { "File dari link bukan berformat .apk. Google Drive mungkin mengirim halaman konfirmasi HTML." }
+                require(file.length() > 100_000L) { "Ukuran file terlalu kecil untuk APK yang valid." }
+                val archive = packageManager.getPackageArchiveInfo(file.absolutePath, 0)
+                    ?: throw IllegalStateException("File yang diunduh bukan APK Android yang valid.")
+                require(archive.packageName == packageName) {
+                    "Package APK tidak cocok. Diharapkan $packageName, tetapi file berisi ${archive.packageName}."
+                }
+                val archiveCode = packageInfoVersionCode(archive)
+                require(archiveCode > currentInstalledVersionCode()) { "APK yang diunduh bukan versi lebih baru dari aplikasi terpasang." }
+                if (expectedCode > 0L) require(archiveCode >= expectedCode) { "APK hanya build $archiveCode, sedangkan admin mengatur build $expectedCode." }
+                if (expectedSha256.isNotBlank()) {
+                    require(expectedSha256.matches(Regex("^[a-fA-F0-9]{64}$"))) { "SHA-256 dari admin tidak valid." }
+                    val actualSha = sha256Of(file)
+                    require(actualSha.equals(expectedSha256, true)) { "Checksum SHA-256 tidak cocok. File update dibatalkan demi keamanan." }
+                }
+                runOnUiThread {
+                    showAnimatedResultPopup(true, "APK TERVERIFIKASI", "Paket dan versi aplikasi cocok. Installer Android akan dibuka.", "${expectedName.ifBlank { "Ryuza Official" }} • build $archiveCode")
+                    installDownloadedUpdate(file)
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    file.delete()
+                    showAnimatedResultPopup(false, "APK UPDATE DITOLAK", "File pembaruan tidak lolos pemeriksaan.", error.message.orEmpty())
+                }
+            }
+        }.start()
+    }
+
+    private fun sha256Of(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count <= 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun installDownloadedUpdate(file: File) {
+        if (!file.exists()) {
+            showAnimatedResultPopup(false, "FILE UPDATE HILANG", "APK tidak ditemukan. Silakan unduh kembali.")
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            pendingInstallFile = file
+            AlertDialog.Builder(this)
+                .setTitle("Izinkan instalasi pembaruan")
+                .setMessage("Android perlu izin 'Izinkan dari sumber ini' untuk memasang pembaruan Ryuza. Setelah diaktifkan, kembali ke aplikasi untuk melanjutkan.")
+                .setNegativeButton("NANTI", null)
+                .setPositiveButton("BUKA PENGATURAN") { _, _ ->
+                    try { startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))) }
+                    catch (_: Exception) { pendingInstallFile = null; Toast.makeText(this, "Pengaturan sumber instalasi tidak dapat dibuka.", Toast.LENGTH_LONG).show() }
+                }.show()
+            return
+        }
+        try {
+            val contentUri = FileProvider.getUriForFile(this, "$packageName.updateprovider", file)
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(contentUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            installLaunchInProgress = true
+            startActivity(installIntent)
+            mainHandler.postDelayed({ installLaunchInProgress = false }, 2500L)
+        } catch (error: Exception) {
+            installLaunchInProgress = false
+            showAnimatedResultPopup(false, "INSTALLER TIDAK DAPAT DIBUKA", "Android gagal membuka pemasang aplikasi.", error.message.orEmpty())
+        }
+    }
+
     private fun showRemoteControlScreen(remote: RemoteControlException) {
         remoteControlBlocked = true
         stopHomeLogoAnimations()
@@ -768,19 +1239,13 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(-1, -2))
 
         if (updateRequired) {
-            val download = primaryButton("UNDUH PEMBARUAN  →") {
-                val target = remote.updateUrl.trim()
-                if (target.startsWith("https://", true)) {
-                    try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target))) }
-                    catch (_: Exception) { Toast.makeText(this, "Link update tidak dapat dibuka.", Toast.LENGTH_LONG).show() }
-                } else {
-                    Toast.makeText(this, "Link update belum diatur admin. Hubungi admin.", Toast.LENGTH_LONG).show()
-                }
+            val download = primaryButton("UNDUH & PERBARUI APLIKASI  →") {
+                startInAppUpdateDownload(remote.updateUrl, maxOf(remoteLatestVersionCode, remote.requiredVersion), remoteLatestVersionName, remoteUpdateSha256)
             }
             panel.addView(download, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(5) })
         } else if (remote.updateUrl.startsWith("https://", true)) {
-            panel.addView(makeSecondaryButton("LIHAT INFORMASI PEMBARUAN") {
-                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(remote.updateUrl))) } catch (_: Exception) { }
+            panel.addView(makeSecondaryButton("UNDUH PEMBARUAN DI DALAM APLIKASI") {
+                startInAppUpdateDownload(remote.updateUrl, remoteLatestVersionCode, remoteLatestVersionName, remoteUpdateSha256)
             }, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(5) })
         }
         panel.addView(makeSecondaryButton("CEK KEMBALI") {
@@ -1332,7 +1797,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(16), 0, dp(10))
         }
         edition.addView(pill("NEBULA CONTROL CENTER", Color.rgb(45, 36, 91), Color.rgb(211, 199, 255)))
-        edition.addView(label("  •  V2.4.1", 8f, Color.rgb(123, 146, 187), true))
+        edition.addView(label("  •  V2.4.3", 8f, Color.rgb(123, 146, 187), true))
         content.addView(edition)
 
         val hero = LinearLayout(this).apply {
@@ -2600,6 +3065,26 @@ class MainActivity : Activity() {
         }, params(top = 12))
         content.addView(accountCard, params(top = 16))
 
+        val updateCard = card().apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(28, 35, 74), Color.rgb(17, 36, 60))).apply {
+                cornerRadius = dp(21).toFloat()
+                setStroke(dp(1), Color.rgb(79, 91, 151))
+            }
+        }
+        updateCard.addView(sectionTitle("UPDATE CENTER"))
+        val currentBuild = currentInstalledVersionCode()
+        updateSettingsStatus = label("Versi terpasang: ${installedVersionName()} · build $currentBuild", 10f, Color.rgb(174, 190, 221), false).apply {
+            setPadding(0, dp(8), 0, dp(10)); maxLines = 2
+        }
+        updateCard.addView(updateSettingsStatus)
+        updateSettingsButton = primaryButton("PERIKSA PEMBARUAN") {
+            refreshUpdateMetadataAndOffer()
+        }
+        updateCard.addView(updateSettingsButton, params())
+        content.addView(updateCard, params(top = 12))
+        updateRemoteUpdateSettingsUi()
+
         val appearanceCard = card()
         appearanceCard.addView(sectionTitle("TAMPILAN"))
         appearanceCard.addView(label("Nebula Studio aktif • navigasi adaptif • animasi lembut.", 11f, Color.rgb(212, 221, 244), false).apply { setPadding(0, dp(10), 0, dp(12)) })
@@ -2637,7 +3122,7 @@ class MainActivity : Activity() {
         supportCard.addView(sectionTitle("TENTANG & DUKUNGAN"))
         supportCard.addView(label("Terima kasih sudah menggunakan Ryuza Official.", 11f, Color.rgb(175, 187, 213), false).apply { setPadding(0, dp(9), 0, dp(10)) })
         supportCard.addView(makeSecondaryButton("♡   Dukung Ryuza Official") { showSupportDialog() })
-        supportCard.addView(label("RYUZA OFFICIAL  •  NEBULA STUDIO  •  v2.4.1", 9f, Color.rgb(139, 151, 190), true).apply {
+        supportCard.addView(label("RYUZA OFFICIAL  •  NEBULA STUDIO  •  v2.4.3", 9f, Color.rgb(139, 151, 190), true).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(15), 0, 0)
         })
         content.addView(supportCard, params(top = 12))

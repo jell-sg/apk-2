@@ -123,6 +123,9 @@
       },
       "$other": {
         ".validate": false
+      },
+      "updateSha256": {
+        ".validate": "newData.isString() && newData.val().length <= 64"
       }
     },
     "appNotifications": {

@@ -3,6 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val releaseKeystorePath = System.getenv("RYUZA_RELEASE_STORE_FILE")
+
 // GitHub repositories updated by uploading files over an existing checkout can
 // retain deleted JPG assets. Run this cleanup from Gradle itself so it also
 // works when a repository uses a different GitHub Actions workflow file.
@@ -66,6 +68,26 @@ tasks.configureEach {
     }
 }
 android {
+    signingConfigs {
+        if (!releaseKeystorePath.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(releaseKeystorePath)
+                storePassword = System.getenv("RYUZA_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("RYUZA_KEY_ALIAS")
+                keyPassword = System.getenv("RYUZA_KEY_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = false
+            signingConfig = if (releaseKeystorePath.isNullOrBlank()) {
+                signingConfigs.getByName("debug")
+            } else {
+                signingConfigs.getByName("release")
+            }
+        }
+    }
     buildFeatures {
         aidl = true
     }
@@ -80,8 +102,8 @@ android {
         applicationId = "com.ryuzaofficialscriptml"
         minSdk = 26
         targetSdk = 36
-        versionCode = 42
-        versionName = "2.4.2"
+        versionCode = 43
+        versionName = "2.4.3"
     }
 }
 
@@ -92,4 +114,5 @@ kotlin {
 dependencies {
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
+    implementation("androidx.core:core-ktx:1.15.0")
 }

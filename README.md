@@ -1,8 +1,6 @@
-## v2.4.2 — Package Rename & Device Info Fix
+# Ryuza Official Script v2.4.3
 
-UI Nebula Dark terbaru dengan navigasi dock, katalog lebih bersih, scanner terpadu, dan ringkasan lisensi pada Pengaturan.
-
-# Ryuza Official Script v2.4.2
+UI Nebula Dark dengan Update Center di dalam aplikasi, pengunduh APK bergaya iOS, verifikasi paket/versi/checksum, package ID Ryuza, dan monitoring perangkat.
 
 Aplikasi Android untuk mengelola pemasangan script/asset ZIP Mobile Legends melalui Shizuku. Project ini juga dilengkapi katalog, cache gambar lokal, popup status animasi, serta pemantauan lisensi dan perangkat di dashboard admin.
 
@@ -53,7 +51,7 @@ Setelah merilis APK v2.3.4 (versionCode 38), set `latestVersionCode` sesuai rili
 Publikasikan `database.rules.json` atau `Ryuza-Realtime-Database-Rules-Device-Info.json` di Realtime Database project `skinml-8871f`. Rules memberikan akses baca `/appControl` dan `/appNotifications` hanya kepada admin serta pengguna dengan lisensi aktif yang belum kedaluwarsa; penulisan tetap khusus admin.
 
 
-## v2.4.2 — Package ID dan Device Info
+## v2.4.2 — Package ID dan Device Info (fondasi)
 
 - Android applicationId dan namespace diganti menjadi `com.ryuzaofficialscriptml`.
 - Seluruh deklarasi Kotlin dan AIDL dipindahkan ke package baru.
@@ -63,3 +61,34 @@ Publikasikan `database.rules.json` atau `Ryuza-Realtime-Database-Rules-Device-In
 - Rules Realtime Database diperluas untuk memvalidasi field info perangkat baru.
 
 **Catatan perubahan package:** Android memperlakukan `com.ryuzaofficialscriptml` sebagai aplikasi berbeda dari `com.zipbuddy.extractor`. Pengguna perlu memasang APK baru dan memasukkan serial key kembali. Data lokal/cache dan izin Shizuku pada package lama tidak otomatis berpindah. Jangan hapus aplikasi lama sampai aplikasi baru berhasil login dan diuji. Jika API key Firebase dibatasi berdasarkan package/SHA-1, tambahkan aplikasi Android baru di Firebase Console dengan package `com.ryuzaofficialscriptml` dan fingerprint sertifikat APK baru.
+
+
+## In-app APK updates (v2.4.3)
+Admin sets `appControl/latestVersionCode`, `latestVersionName`, `minSupportedVersionCode`, `updateUrl`, and optional `updateSha256`. The APK downloads through Android DownloadManager, verifies package/version and optional SHA-256, then opens Android's package installer. Google Drive shared links require public viewer access. The update APK must be signed with the same signing key as the installed app.
+
+
+## Update APK langsung dari aplikasi (v2.4.3)
+1. Di dashboard admin, buka **Kontrol Aplikasi**.
+2. Isi `latestVersionCode` (rilis ini: `43`) dan `latestVersionName` (`2.4.3`).
+3. Tempel link Google Drive berbagi publik atau direct HTTPS APK. Untuk Google Drive, atur akses file menjadi **Siapa saja yang memiliki link — Viewer**. Link yang hanya dapat dibuka setelah login tidak dapat diunduh oleh Download Manager.
+4. Opsional: isi SHA-256 APK. Di Windows PowerShell, jalankan `Get-FileHash .\Ryuza.apk -Algorithm SHA256` lalu salin nilai Hash.
+5. Isi `minSupportedVersionCode` dengan `0` untuk update opsional, atau `43` untuk mewajibkan build 43 ke atas.
+6. Simpan. Aplikasi memeriksa kebijakan setelah serial key divalidasi. Jika update tersedia, buka Pengaturan → Update Center atau ikuti layar wajib update.
+
+Aplikasi mengunduh APK di dalam Ryuza melalui Android Download Manager, menampilkan progress, memeriksa ekstensi, package ID `com.ryuzaofficialscriptml`, versionCode, dan SHA-256 (jika diisi). Setelah itu Android Package Installer dibuka. Android tetap meminta konfirmasi pengguna dan izin **Izinkan dari sumber ini** bila belum pernah diberikan. Pembaruan hanya berhasil jika APK menggunakan package ID dan sertifikat penandatanganan yang sama dengan aplikasi terpasang.
+
+
+## Stable signing untuk update antarversi
+Update APK hanya dapat memasang pembaruan jika package ID dan sertifikat penandatanganannya sama. Untuk rilis produksi, buat satu keystore pribadi di komputer sendiri dan simpan cadangannya dengan aman:
+
+```bash
+keytool -genkeypair -v -keystore ryuza-release.jks -alias ryuza -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Tambahkan empat GitHub Actions Secrets pada repository → Settings → Secrets and variables → Actions:
+- `RYUZA_KEYSTORE_BASE64` — isi Base64 dari file `ryuza-release.jks` (PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("ryuza-release.jks")) | Set-Clipboard`).
+- `RYUZA_KEYSTORE_PASSWORD` — password keystore.
+- `RYUZA_KEY_ALIAS` — alias, misalnya `ryuza`.
+- `RYUZA_KEY_PASSWORD` — password key.
+
+Jangan pernah commit file `.jks` atau password ke repository. Simpan cadangan keystore dengan aman; jika hilang, APK berikutnya tidak bisa memperbarui instalasi yang ditandatangani dengan key tersebut. Tanpa empat secrets, workflow membuat APK debug untuk uji coba saja dan menampilkan peringatan pada ringkasan Actions. Jika sebelumnya menginstal APK debug dari runner GitHub yang berbeda, pasang rilis bertanda tangan stabil sebagai instalasi awal (mungkin perlu uninstall APK debug lama terlebih dahulu), lalu update berikutnya dapat dilakukan dari dalam aplikasi.
