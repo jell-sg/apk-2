@@ -1162,6 +1162,68 @@ class MainActivity : Activity() {
         }
     }
 
+    /**
+     * Sends a minimal audit event only after the extractor reports a successful install.
+     * Firebase path associates the event with the authenticated licence UID; the payload
+     * deliberately contains only the ZIP file name and event timestamp (no file contents/path).
+     */
+    private fun queueScriptInstallEvent(rawFileName: String) {
+        val uid = activeLicenseUid
+        val idToken = activeLicenseIdToken
+        if (!licenseVerified || uid.isNullOrBlank() || idToken.isNullOrBlank()) {
+            Log.w("RyuzaInstallEvent", "Install event skipped: no verified Firebase licence session")
+            return
+        }
+        val fileName = File(rawFileName).name
+            .replace(Regex("[\\u0000-\\u001F\\u007F]"), "")
+            .trim()
+            .take(180)
+        if (fileName.isBlank()) return
+        val eventId = UUID.randomUUID().toString().replace("-", "")
+        try {
+            presenceExecutor.execute {
+                try {
+                    firebaseWriteScriptInstallEvent(uid, eventId, fileName, idToken)
+                    Log.i("RyuzaInstallEvent", "Install event sent: $fileName")
+                } catch (error: Exception) {
+                    Log.w("RyuzaInstallEvent", "Unable to send install event: ${error.message}", error)
+                }
+            }
+        } catch (error: Exception) {
+            Log.w("RyuzaInstallEvent", "Install event queue unavailable", error)
+        }
+    }
+
+    private fun firebaseWriteScriptInstallEvent(uid: String, eventId: String, fileName: String, idToken: String) {
+        val encodedUid = java.net.URLEncoder.encode(uid, "UTF-8")
+        val encodedEventId = java.net.URLEncoder.encode(eventId, "UTF-8")
+        val encodedToken = java.net.URLEncoder.encode(idToken, "UTF-8")
+        val endpoint = "$firebaseDatabaseUrl/scriptInstallEvents/$encodedUid/$encodedEventId.json?auth=$encodedToken"
+        val body = JSONObject()
+            .put("fileName", fileName)
+            .put("createdAtMs", currentFirebaseServerTimeMs())
+        var connection: HttpURLConnection? = null
+        try {
+            connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                requestMethod = "PUT"
+                connectTimeout = 8000
+                readTimeout = 10000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setRequestProperty("Accept", "application/json")
+            }
+            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            val status = connection.responseCode
+            if (status !in 200..299) {
+                val raw = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                throw IllegalStateException("Firebase install event HTTP $status: ${raw.take(160)}")
+            }
+            connection.inputStream?.close()
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
     private fun firebaseGet(endpoint: String, bearerToken: String): JSONObject {
         var connection: HttpURLConnection? = null
         try {
@@ -3535,6 +3597,8 @@ class MainActivity : Activity() {
                 // The service return is the authoritative completion signal. Avoid walking the entire
                 // existing assets tree here: large installations can make that second scan look frozen at 100%.
                 val finalResult = service.extract(countPfd!!, extractPfd!!, destination, selectedJson, overwriteExisting, callback)
+                // Fire-and-forget audit event: monitoring must never delay or fail the installation.
+                queueScriptInstallEvent(zipName)
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     progressBar.progress = 100

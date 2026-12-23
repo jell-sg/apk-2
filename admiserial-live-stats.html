@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0a1020">
-<title>Ryuza Official • Admin Serial Key</title>
+<title>Ryuza Official • Admin v2.5.4</title>
 <style>
 :root{color-scheme:dark;--bg:#070b16;--surface:#10182a;--surface-2:#151f35;--surface-3:#1b2944;--line:#263653;--line-soft:#1d2a43;--text:#f4f6ff;--muted:#93a3c2;--muted-2:#7183a5;--violet:#9474ff;--violet-2:#6d50d8;--cyan:#60d5e8;--green:#57d6a4;--red:#ff8198;--amber:#f3c66e;--shadow:0 24px 70px #0005}
 *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 4% -5%,#35246e55,transparent 34%),radial-gradient(ellipse at 100% 0%,#16476344,transparent 32%),var(--bg);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;color:var(--text);-webkit-font-smoothing:antialiased}
@@ -34,6 +34,7 @@ button,input,textarea{font:inherit}button{cursor:pointer}.wrap{width:min(1440px,
 <button class="nav-item" type="button" data-page-target="devices"><span class="nav-icon">▤</span>Perangkat</button>
 <button class="nav-item" type="button" data-page-target="notifications"><span class="nav-icon">◉</span>Pengumuman</button>
 <button class="nav-item" type="button" data-page-target="versionSettings"><span class="nav-icon">⚙</span>Versi Minimum</button>
+<button class="nav-item" type="button" data-page-target="installEvents"><span class="nav-icon">⬇</span>Aktivitas Pasang <span class="status history" id="installEventBadge" style="margin-left:auto">0</span></button>
 </nav><div class="side-foot"><b>RYUZA CONTROL</b>Realtime administration<br>Firebase connected services</div></aside>
 <div class="main-area">
 <section class="tab-page active" data-page="overview">
@@ -82,8 +83,8 @@ button,input,textarea{font:inherit}button{cursor:pointer}.wrap{width:min(1440px,
 <h3>Kontrol versi aplikasi</h3>
 <p class="sub">Pengaturan ini disimpan ke Firebase pada <b>/appControl</b>. Tidak ada unduhan atau pemasangan APK otomatis dari aplikasi.</p>
 <div class="grid">
-<label class="field"><span>VERSI TERBARU (VERSION CODE)</span><input id="latestVersionCodeInput" type="number" min="1" step="1" inputmode="numeric" placeholder="49"></label>
-<label class="field"><span>NAMA VERSI TERBARU</span><input id="latestVersionNameInput" maxlength="30" placeholder="2.4.9"></label>
+<label class="field"><span>VERSI TERBARU (VERSION CODE)</span><input id="latestVersionCodeInput" type="number" min="1" step="1" inputmode="numeric" placeholder="54"></label>
+<label class="field"><span>NAMA VERSI TERBARU</span><input id="latestVersionNameInput" maxlength="30" placeholder="2.5.4"></label>
 <label class="field"><span>VERSI MINIMUM YANG DIIZINKAN</span><input id="minSupportedVersionCodeInput" type="number" min="0" step="1" inputmode="numeric" placeholder="48"></label>
 <div class="device-pill" style="align-self:end;min-height:66px"><b>ARTI BATAS MINIMUM</b>APK dengan versionCode di bawah angka ini akan mendapat notifikasi wajib update dan diarahkan ke WhatsApp.</div>
 </div>
@@ -92,6 +93,15 @@ button,input,textarea{font:inherit}button{cursor:pointer}.wrap{width:min(1440px,
 <div class="row"><button class="btn secondary" id="reloadVersionSettingsBtn" type="button">MUAT ULANG</button><button class="btn grow" id="saveVersionSettingsBtn" type="button">SIMPAN PENGATURAN VERSI</button></div>
 <div class="msg" id="versionSettingsMsg"></div>
 <div class="hint" style="margin-top:12px">Contoh: versi terbaru 49 dan versi minimum 48. APK build 47 ke bawah akan mendapat peringatan wajib update. APK build 48 mendapat peringatan biasa bila versi terbaru lebih tinggi. Gunakan 0 untuk menonaktifkan batas minimum.</div>
+</section>
+</section>
+<section class="tab-page" data-page="installEvents">
+<div class="page-head"><div><div class="eyebrow">SCRIPT INSTALL MONITOR</div><h2>Aktivitas pemasangan script</h2><p>Notifikasi realtime saat pengguna berhasil memasang file ZIP melalui aplikasi.</p></div><span class="status history" id="installEventConnection">MENUNGGU FIREBASE</span></div>
+<section class="panel">
+ <div class="section-title"><div><h3>Riwayat pemasangan terbaru</h3><p class="sub">Data event hanya berisi nama file ZIP dan waktu pemasangan. Identitas lisensi ditampilkan dari daftar lisensi yang sudah tersimpan.</p></div><div class="row"><button class="btn secondary smallbtn" id="enableInstallBrowserNotifications" type="button">AKTIFKAN NOTIFIKASI</button><button class="btn secondary smallbtn" id="refreshInstallEventsBtn" type="button">↻ SEGARKAN</button></div></div>
+ <div class="stats-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));max-width:560px"><div class="statbox"><div class="stat-label">TOTAL EVENT TERCATAT</div><strong id="installEventTotal">0</strong><small>Keberhasilan pemasangan yang dilaporkan APK.</small></div><div class="statbox"><div class="stat-label">STATUS NOTIFIKASI BROWSER</div><strong id="installBrowserNotificationStatus" style="font-size:16px">BELUM AKTIF</strong><small>Izinkan notifikasi browser agar admin mendapat pop-up ketika dashboard terbuka.</small></div></div>
+ <div class="list" id="scriptInstallEventList"><div class="empty">Menunggu data pemasangan dari APK…</div></div>
+ <div class="hint" style="margin-top:12px">Pencatatan hanya dikirim setelah extractor menyelesaikan pemasangan dengan sukses. File ZIP, isi ZIP, path folder, serial key mentah, dan data pribadi tidak dikirim.</div>
 </section>
 </section>
 
@@ -109,7 +119,7 @@ const app=initializeApp(firebaseConfig);
 const auth=getAuth(app), db=getDatabase(app);
 const creatorApp=initializeApp(firebaseConfig,"ryuzaLicenseCreator");
 const creatorAuth=getAuth(creatorApp);
-const $=id=>document.getElementById(id);let records=[],createdKey="",adminUid="",presenceData={},presenceUnsubscribe=null,licensesUnsubscribe=null,liveStatsTimer=null,presenceLoadError=false,presenceErrorText="",serverTimeOffset=0,serverOffsetUnsubscribe=null,notificationsUnsubscribe=null,adminNotifications={};
+const $=id=>document.getElementById(id);let records=[],createdKey="",adminUid="",presenceData={},presenceUnsubscribe=null,licensesUnsubscribe=null,liveStatsTimer=null,presenceLoadError=false,presenceErrorText="",serverTimeOffset=0,serverOffsetUnsubscribe=null,notificationsUnsubscribe=null,adminNotifications={},installEventsUnsubscribe=null,installEventsData={},installEventsFirstSnapshot=true,knownInstallEventIds=new Set();
 function showMsg(id,text,type=""){const el=$(id);el.textContent=text;el.className=`msg show ${type}`}
 function hideMsg(id){$(id).className="msg"}
 function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]))}
@@ -192,24 +202,70 @@ function renderLiveStats(){
 function renderAdminNotifications(data){adminNotifications=data||{};const items=Object.entries(adminNotifications).map(([id,v])=>({id,...(v||{})})).sort((a,b)=>(b.createdAtMs||0)-(a.createdAtMs||0));if(!items.length){$('adminNotificationList').innerHTML='<div class="empty">Belum ada notifikasi yang dikirim.</div>';return}
 $('adminNotificationList').innerHTML=items.slice(0,40).map(n=>`<article class="notice-admin" data-notice-id="${esc(n.id)}"><div class="itemtop"><div><strong>${esc(n.title||'Tanpa judul')}</strong><div class="meta">${esc(fmt(n.createdAtMs))} · ${n.active?'Aktif':'Disembunyikan'}</div></div><span class="status ${n.active?'':'off'}">${n.active?'TERBIT':'NONAKTIF'}</span></div><div class="meta" style="margin-top:9px;white-space:pre-wrap">${esc(n.body||'')}</div>${n.url?`<div class="meta">${esc(n.url)}</div>`:''}<div class="notice-admin-actions"><button class="btn secondary toggle-notice">${n.active?'SEMBUNYIKAN':'TERBITKAN LAGI'}</button><button class="btn danger delete-notice">HAPUS</button></div></article>`).join("");
 $('adminNotificationList').querySelectorAll('[data-notice-id]').forEach(card=>{const id=card.dataset.noticeId;card.querySelector('.toggle-notice').onclick=async()=>{try{await update(ref(db,`appNotifications/${id}`),{active:!adminNotifications[id]?.active})}catch(e){alert(e.message)}};card.querySelector('.delete-notice').onclick=async()=>{if(!confirm('Hapus notifikasi ini dari Firebase?'))return;try{await remove(ref(db,`appNotifications/${id}`))}catch(e){alert(e.message)}}})}
+function flattenScriptInstallEvents(data){
+ const output=[];
+ Object.entries(data||{}).forEach(([uid,eventMap])=>{
+  Object.entries(eventMap||{}).forEach(([eventId,event])=>{
+   if(!event||typeof event!=='object')return;
+   const license=records.find(r=>r.uid===uid)||null;
+   output.push({uid,eventId,fileName:String(event.fileName||'Nama file tidak tersedia'),createdAtMs:Number(event.createdAtMs||0),ownerLabel:license?.label||'Lisensi tidak ditemukan',keyLast4:license?.keyLast4||'----'});
+  });
+ });
+ return output.sort((x,y)=>y.createdAtMs-x.createdAtMs);
+}
+function showInstallBrowserNotification(event){
+ if(!('Notification' in window)||Notification.permission!=='granted')return;
+ const owner=event.ownerLabel||'Pengguna Ryuza';
+ const body=`${owner} memasang ${event.fileName} • Key •••• ${event.keyLast4}`;
+ try{
+  const notice=new Notification('Ryuza Official • Pemasangan berhasil',{body,tag:`ryuza-install-${event.eventId}`,renotify:false});
+  notice.onclick=()=>{window.focus();showAdminPage('installEvents');notice.close()};
+ }catch(error){console.warn('Browser notification unavailable:',error)}
+}
+function renderScriptInstallEvents(data){
+ installEventsData=data||{};
+ const events=flattenScriptInstallEvents(installEventsData);
+ $('installEventTotal').textContent=String(events.length);
+ $('installEventBadge').textContent=String(events.length>99?'99+':events.length);
+ $('installEventConnection').textContent='REALTIME AKTIF';$('installEventConnection').className='status';
+ $('installBrowserNotificationStatus').textContent=(!('Notification' in window)?'TIDAK DIDUKUNG':Notification.permission==='granted'?'AKTIF':Notification.permission==='denied'?'DIBLOKIR':'BELUM AKTIF');
+ const list=$('scriptInstallEventList');
+ if(!events.length){list.innerHTML='<div class="empty">Belum ada pemasangan script yang tercatat. Event akan muncul setelah APK versi baru melaporkan pemasangan berhasil.</div>';return}
+ list.innerHTML=events.slice(0,150).map(e=>`<article class="notice-admin"><div class="itemtop"><div><strong>▣ ${esc(e.fileName)}</strong><div class="meta">${esc(e.ownerLabel)} · Serial key •••• ${esc(e.keyLast4)}</div></div><span class="status">BERHASIL</span></div><div class="device-footer"><span>${esc(fmt(e.createdAtMs))}</span><span>File ZIP saja</span></div></article>`).join('');
+}
+async function enableInstallBrowserNotifications(){
+ if(!('Notification' in window)){alert('Browser ini tidak mendukung notifikasi desktop. Buka tab Aktivitas Pasang untuk melihat event realtime.');return}
+ try{const permission=await Notification.requestPermission();$('installBrowserNotificationStatus').textContent=permission==='granted'?'AKTIF':permission==='denied'?'DIBLOKIR':'BELUM AKTIF';if(permission==='granted')alert('Notifikasi pemasangan berhasil diaktifkan. Biarkan dashboard terbuka agar pemberitahuan realtime diterima.');else alert('Izin notifikasi belum diberikan. Kamu masih bisa melihat pemasangan pada daftar realtime.')}catch(error){alert(error.message||'Tidak dapat meminta izin notifikasi browser.')}
+}
+async function refreshInstallEvents(){
+ try{const snap=await get(ref(db,'scriptInstallEvents'));renderScriptInstallEvents(snap.val()||{});$('installEventConnection').textContent='DATA DIPERBARUI';}
+ catch(error){$('installEventConnection').textContent='GAGAL MEMUAT';$('installEventConnection').className='status off';$('scriptInstallEventList').innerHTML=`<div class="empty">Gagal membaca /scriptInstallEvents: ${esc(error.message||'PERMISSION_DENIED')}</div>`}
+}
+
 async function loadVersionSettings(){
  hideMsg('versionSettingsMsg');
  $('versionSettingsStatus').textContent='MEMUAT…';$('versionSettingsStatus').className='status history';
  try{
   const snap=await get(ref(db,'appControl'));const v=snap.val()||{};
-  $('latestVersionCodeInput').value=String(Number(v.latestVersionCode||49));
-  $('latestVersionNameInput').value=String(v.latestVersionName||'2.4.9');
+  $('latestVersionCodeInput').value=String(Number(v.latestVersionCode||54));
+  $('latestVersionNameInput').value=String(v.latestVersionName||'2.5.4');
   $('minSupportedVersionCodeInput').value=String(Number(v.minSupportedVersionCode||0));
   $('versionUpdateMessageInput').value=String(v.updateMessage||'Versi APK kamu sudah terlalu lama. Silahkan update APK, cek di Saluran Ryuza Official.');
   $('versionSettingsStatus').textContent='TERHUBUNG';$('versionSettingsStatus').className='status';
  }catch(e){$('versionSettingsStatus').textContent='GAGAL MEMUAT';$('versionSettingsStatus').className='status off';showMsg('versionSettingsMsg',e.message||'Gagal membaca pengaturan versi.','bad')}
 }
-function stopLiveStats(){if(notificationsUnsubscribe){notificationsUnsubscribe();notificationsUnsubscribe=null}if(presenceUnsubscribe){presenceUnsubscribe();presenceUnsubscribe=null}if(licensesUnsubscribe){licensesUnsubscribe();licensesUnsubscribe=null}if(serverOffsetUnsubscribe){serverOffsetUnsubscribe();serverOffsetUnsubscribe=null}if(liveStatsTimer){clearInterval(liveStatsTimer);liveStatsTimer=null}presenceData={};presenceLoadError=false;presenceErrorText=""}
+function stopLiveStats(){if(notificationsUnsubscribe){notificationsUnsubscribe();notificationsUnsubscribe=null}if(installEventsUnsubscribe){installEventsUnsubscribe();installEventsUnsubscribe=null}if(presenceUnsubscribe){presenceUnsubscribe();presenceUnsubscribe=null}if(licensesUnsubscribe){licensesUnsubscribe();licensesUnsubscribe=null}if(serverOffsetUnsubscribe){serverOffsetUnsubscribe();serverOffsetUnsubscribe=null}if(liveStatsTimer){clearInterval(liveStatsTimer);liveStatsTimer=null}presenceData={};presenceLoadError=false;presenceErrorText="";installEventsData={};installEventsFirstSnapshot=true;knownInstallEventIds.clear()}
 function startLiveStats(){
  stopLiveStats();$('liveConnection').textContent="MENGHUBUNGKAN…";$('liveConnection').className="status";
- licensesUnsubscribe=onValue(ref(db,"licenses"),snap=>{const obj=snap.val()||{};records=Object.entries(obj).map(([uid,v])=>({uid,...v})).sort((a,b)=>(b.createdAtMs||0)-(a.createdAtMs||0));renderRecords();renderLiveStats()},error=>{$('liveConnection').textContent="LISENSI ERROR";showMsg("listMsg",error.message||"Gagal membaca lisensi.","bad")});
+ licensesUnsubscribe=onValue(ref(db,"licenses"),snap=>{const obj=snap.val()||{};records=Object.entries(obj).map(([uid,v])=>({uid,...v})).sort((a,b)=>(b.createdAtMs||0)-(a.createdAtMs||0));renderRecords();renderLiveStats();renderScriptInstallEvents(installEventsData)},error=>{$('liveConnection').textContent="LISENSI ERROR";showMsg("listMsg",error.message||"Gagal membaca lisensi.","bad")});
  serverOffsetUnsubscribe=onValue(ref(db,".info/serverTimeOffset"),snap=>{serverTimeOffset=Number(snap.val()||0);renderLiveStats()});
  notificationsUnsubscribe=onValue(ref(db,"appNotifications"),snap=>renderAdminNotifications(snap.val()||{}),error=>showMsg("notificationMsg",error.message||"Gagal membaca notifikasi.","bad"));
+ installEventsUnsubscribe=onValue(ref(db,"scriptInstallEvents"),snap=>{
+  const data=snap.val()||{};const events=flattenScriptInstallEvents(data);
+  if(installEventsFirstSnapshot){events.forEach(e=>knownInstallEventIds.add(`${e.uid}/${e.eventId}`));installEventsFirstSnapshot=false}
+  else{events.forEach(e=>{const key=`${e.uid}/${e.eventId}`;if(!knownInstallEventIds.has(key)){knownInstallEventIds.add(key);showInstallBrowserNotification(e)}})}
+  renderScriptInstallEvents(data);
+ },error=>{$('installEventConnection').textContent='RULES / KONEKSI ERROR';$('installEventConnection').className='status off';$('scriptInstallEventList').innerHTML=`<div class="empty">Tidak dapat membaca /scriptInstallEvents: ${esc(error.message||'PERMISSION_DENIED')}. Periksa Firebase Rules versi 2.5.4.</div>`});
  presenceUnsubscribe=onValue(ref(db,"presence"),snap=>{presenceData=snap.val()||{};presenceLoadError=false;presenceErrorText="";$('liveConnection').textContent="REALTIME AKTIF";$('liveConnection').className="status";renderLiveStats()},error=>{$('liveConnection').textContent="RULES / KONEKSI ERROR";$('liveConnection').className="status off";presenceLoadError=true;presenceErrorText=error?.message||error?.code||"PERMISSION_DENIED";renderLiveStats()});
  liveStatsTimer=setInterval(renderLiveStats,15000);
 }
@@ -240,10 +296,12 @@ $('saveVersionSettingsBtn').onclick=async()=>{
  }catch(e){showMsg('versionSettingsMsg',e.message||'Gagal menyimpan pengaturan versi.','bad')}
  finally{$('saveVersionSettingsBtn').disabled=false}
 };
+$('enableInstallBrowserNotifications').onclick=enableInstallBrowserNotifications;
+$('refreshInstallEventsBtn').onclick=refreshInstallEvents;
 $('sendNotificationBtn').onclick=async()=>{hideMsg('notificationMsg');const title=$('notificationTitle').value.trim(),body=$('notificationBody').value.trim(),url=$('notificationUrl').value.trim();if(!title||!body)return showMsg('notificationMsg','Judul dan isi notifikasi wajib diisi.','bad');if(url&&!/^https:\/\//i.test(url))return showMsg('notificationMsg','Link tambahan harus menggunakan HTTPS.','bad');if(title.length>80||body.length>1000||url.length>500)return showMsg('notificationMsg','Isi notifikasi melebihi batas karakter.','bad');$('sendNotificationBtn').disabled=true;try{const notificationRef=push(ref(db,'appNotifications'));await set(notificationRef,{title,body,url,createdAtMs:Date.now(),active:true});$('notificationTitle').value='Update APK Ryuza Official';$('notificationBody').value='Versi terbaru tersedia. Buka Saluran WhatsApp Ryuza Official untuk melihat dan mengunduh APK terbaru: https://whatsapp.com/channel/0029VbAR6qO8kyyWG2te832B';$('notificationUrl').value='https://whatsapp.com/channel/0029VbAR6qO8kyyWG2te832B';showMsg('notificationMsg','Notifikasi berhasil diterbitkan ke Firebase untuk APK lama yang mendukung pengumuman.','ok')}catch(e){showMsg('notificationMsg',e.message||'Gagal mengirim notifikasi.','bad')}finally{$('sendNotificationBtn').disabled=false}};
 onAuthStateChanged(auth,async user=>{if(!user){stopLiveStats();$('loginPanel').classList.remove('hidden');$('dashboard').classList.add('hidden');$('logoutBtn').classList.add('hidden');$('connection').textContent='FIREBASE READY';adminUid='';return}try{await ensureAdmin(user);$('loginPanel').classList.add('hidden');$('dashboard').classList.remove('hidden');$('logoutBtn').classList.remove('hidden');showAdminPage('overview');await loadRecords();await loadVersionSettings();startLiveStats()}catch(e){stopLiveStats();$('loginPanel').classList.remove('hidden');$('dashboard').classList.add('hidden');$('logoutBtn').classList.add('hidden');showMsg('loginMsg',e.message,'bad');$('connection').textContent='ADMIN NOT SET'}});
 
-const adminPageTitles={overview:'Ringkasan',licenses:'Lisensi & serial key',devices:'Perangkat pengguna',notifications:'Pengumuman & notifikasi',versionSettings:'Pengaturan versi APK'};
+const adminPageTitles={overview:'Ringkasan',licenses:'Lisensi & serial key',devices:'Perangkat pengguna',notifications:'Pengumuman & notifikasi',versionSettings:'Pengaturan versi APK',installEvents:'Aktivitas pemasangan script'};
 function showAdminPage(name){
  const target=document.querySelector(`[data-page="${name}"]`);if(!target)return;
  document.querySelectorAll('.tab-page').forEach(page=>page.classList.toggle('active',page===target));
