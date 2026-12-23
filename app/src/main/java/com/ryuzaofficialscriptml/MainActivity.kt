@@ -103,6 +103,16 @@ class MainActivity : Activity() {
     @Volatile private var downloadScanInProgress = false
     private var scannerDownloadZipPath: String? = null
     private data class DownloadZipItem(val path: String, val name: String, val size: Long, val modified: Long, val parent: String)
+    private val patchDownloadUrl = "https://github.com/jell-sg/apk-2/releases/download/12/Fix_HeadIcon_Atlas_PatchSekarang_revisi2_full.SFILE.MOBI.zip"
+    private val patchDownloadFileName = "Fix_HeadIcon_Atlas_PatchSekarang_revisi2_full.SFILE.MOBI.zip"
+    private val patchDownloadExecutor = Executors.newSingleThreadExecutor()
+    @Volatile private var patchDownloadInProgress = false
+    private var patchProgressDialog: Dialog? = null
+    private var patchProgressBar: ProgressBar? = null
+    private var patchProgressPercent: TextView? = null
+    private var patchProgressStatus: TextView? = null
+    private var patchProgressDetail: TextView? = null
+    @Volatile private var activePatchConnection: HttpURLConnection? = null
     private var navigationScroll: HorizontalScrollView? = null
     private var catalogVisibleLimit = 24
     private val catalogFavorites = linkedSetOf<String>()
@@ -501,6 +511,11 @@ class MainActivity : Activity() {
         if (licenseVerified) queuePresenceUpdate(false)
         mainHandler.removeCallbacksAndMessages(null)
         try { catalogImageExecutor.shutdownNow() } catch (_: Exception) { }
+        try { activePatchConnection?.disconnect() } catch (_: Exception) { }
+        activePatchConnection = null
+        try { patchDownloadExecutor.shutdownNow() } catch (_: Exception) { }
+        patchProgressDialog?.dismiss()
+        patchProgressDialog = null
         progressDialog?.dismiss()
         progressDialog = null
         resultPopupDialog?.dismiss()
@@ -1674,6 +1689,44 @@ class MainActivity : Activity() {
         statusCard.addView(presenceStatusText)
         content.addView(statusCard)
 
+        // Featured repair patch: direct download with progress, ZIP validation and auto-scan/install.
+        val iconPatchCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(15), dp(14), dp(15), dp(14))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(34, 48, 84), Color.rgb(23, 37, 66), Color.rgb(28, 48, 71))).apply {
+                cornerRadius = dp(20).toFloat()
+                setStroke(dp(1), Color.rgb(84, 112, 163))
+            }
+            elevation = dp(3).toFloat()
+        }
+        val patchHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val patchIcon = TextView(this).apply {
+            text = "✦"; textSize = 23f; gravity = Gravity.CENTER
+            setTextColor(Color.rgb(188, 216, 255))
+            background = rounded(Color.rgb(43, 72, 111), 13)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+        }
+        patchHeader.addView(patchIcon, LinearLayout.LayoutParams(dp(46), dp(46)))
+        val patchText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(11), 0, 0, 0) }
+        patchText.addView(label("PATCH PERBAIKAN GAME", 8f, Color.rgb(164, 202, 255), true).apply { letterSpacing = 0.10f })
+        patchText.addView(label("Fix Ikon Hero & Skill", 15f, Color.WHITE, true).apply { setPadding(0, dp(3), 0, 0) })
+        patchHeader.addView(patchText, LinearLayout.LayoutParams(0, -2, 1f))
+        patchHeader.addView(pill("PATCH ZIP", Color.rgb(38, 61, 91), Color.rgb(177, 211, 255)))
+        iconPatchCard.addView(patchHeader)
+        iconPatchCard.addView(label(
+            "Unduh patch ikon yang hilang, validasi isi ZIP, lalu arahkan otomatis ke proses pemasangan Mobile Legends.",
+            10f, Color.rgb(185, 200, 227), false
+        ).apply { setPadding(0, dp(10), 0, dp(11)); setLineSpacing(dp(2).toFloat(), 1f) })
+        val patchButton = primaryButton("UNDUH & PASANG FIX IKON  ↓") { startHeadIconPatchDownload() }.apply {
+            minHeight = dp(45); textSize = 10f
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.rgb(55, 125, 207), Color.rgb(75, 94, 205))).apply { cornerRadius = dp(14).toFloat() }
+        }
+        iconPatchCard.addView(patchButton)
+        registerHomeIdleMotion(patchButton, 520L, 0.65f)
+        content.addView(iconPatchCard, params(top = 12))
+
         val metricHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(21), 0, dp(9)) }
         metricHeader.addView(label("RINGKASAN AKTIVITAS", 10f, Color.rgb(222, 228, 249), true))
         content.addView(metricHeader)
@@ -2727,6 +2780,243 @@ class MainActivity : Activity() {
             }
         } catch (e: Exception) {
             Log.w("RyuzaCatalog", "Cache cleanup dilewati: ${e.message}")
+        }
+    }
+
+    /** Download the official icon-repair ZIP to app-private Downloads, then use the existing
+     * Shizuku scanner/preview/extractor flow. No archive contents are trusted before validation. */
+    private fun startHeadIconPatchDownload() {
+        if (patchDownloadInProgress || isExtracting || previewInProgress) {
+            Toast.makeText(this, "Tunggu proses yang sedang berjalan selesai.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!licenseVerified) {
+            showLicenseGate()
+            return
+        }
+        patchDownloadInProgress = true
+        showPatchDownloadProgressPopup()
+        patchDownloadExecutor.execute {
+            var connection: HttpURLConnection? = null
+            val downloadDir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir
+            if (!downloadDir.exists() && !downloadDir.mkdirs()) {
+                runOnUiThread { failPatchDownload("Folder unduhan aplikasi tidak dapat dibuat.") }
+                return@execute
+            }
+            val temporaryFile = File(downloadDir, "$patchDownloadFileName.part")
+            val finalFile = File(downloadDir, patchDownloadFileName)
+            try {
+                temporaryFile.delete()
+                val urlConnection = (java.net.URL(patchDownloadUrl).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = true
+                    connectTimeout = 25_000
+                    readTimeout = 90_000
+                    requestMethod = "GET"
+                    setRequestProperty("User-Agent", "RyuzaOfficialScript-Android/2.5.6")
+                    setRequestProperty("Accept", "application/octet-stream")
+                    setRequestProperty("Accept-Encoding", "identity")
+                }
+                connection = urlConnection
+                activePatchConnection = urlConnection
+                val responseCode = urlConnection.responseCode
+                if (responseCode !in 200..299) {
+                    throw IllegalStateException("Server mengembalikan HTTP $responseCode saat mengunduh patch.")
+                }
+                val expectedBytes = urlConnection.contentLengthLong
+                val maximumBytes = 1024L * 1024L * 1024L
+                if (expectedBytes > maximumBytes) throw IllegalStateException("Ukuran patch melebihi batas unduhan 1 GB.")
+                var downloadedBytes = 0L
+                var lastProgressAt = 0L
+                urlConnection.inputStream.buffered().use { input ->
+                    FileOutputStream(temporaryFile).buffered().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            if (count == 0) continue
+                            downloadedBytes += count
+                            if (downloadedBytes > maximumBytes) throw IllegalStateException("Patch melebihi batas unduhan 1 GB.")
+                            output.write(buffer, 0, count)
+                            val now = SystemClock.elapsedRealtime()
+                            if (now - lastProgressAt >= 120L) {
+                                lastProgressAt = now
+                                updatePatchDownloadProgress(downloadedBytes, expectedBytes)
+                            }
+                        }
+                    }
+                }
+                if (downloadedBytes < 22L || !temporaryFile.isFile) {
+                    throw IllegalStateException("File patch kosong atau terlalu kecil untuk menjadi ZIP.")
+                }
+                if (expectedBytes > 0L && downloadedBytes != expectedBytes) {
+                    throw IllegalStateException("Unduhan belum lengkap: ${formatBytes(downloadedBytes)} dari ${formatBytes(expectedBytes)}.")
+                }
+                val signature = FileInputStream(temporaryFile).use { input ->
+                    val bytes = ByteArray(4)
+                    val read = input.read(bytes)
+                    if (read < 4) throw IllegalStateException("Header ZIP tidak lengkap.")
+                    bytes
+                }
+                if (signature[0] != 0x50.toByte() || signature[1] != 0x4B.toByte()) {
+                    throw IllegalStateException("Server tidak mengirim arsip ZIP. Periksa apakah link GitHub Release masih tersedia.")
+                }
+                if (finalFile.exists() && !finalFile.delete()) throw IllegalStateException("File patch lama tidak dapat diganti.")
+                if (!temporaryFile.renameTo(finalFile)) throw IllegalStateException("File patch selesai diunduh, tetapi gagal disimpan.")
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    completePatchDownload(finalFile)
+                }
+            } catch (error: Exception) {
+                temporaryFile.delete()
+                val message = error.message ?: error.javaClass.simpleName.ifBlank { "Unduhan patch gagal." }
+                Log.e("RyuzaPatch", "Gagal mengunduh patch ikon", error)
+                runOnUiThread { if (!isFinishing && !isDestroyed) failPatchDownload(message) }
+            } finally {
+                connection?.disconnect()
+                if (activePatchConnection === connection) activePatchConnection = null
+            }
+        }
+    }
+
+    private fun showPatchDownloadProgressPopup() {
+        patchProgressDialog?.dismiss()
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.setCancelable(false)
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(22), dp(22), dp(22), dp(20))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(28, 36, 65), Color.rgb(14, 20, 39))).apply {
+                cornerRadius = dp(27).toFloat()
+                setStroke(dp(1), Color.rgb(83, 105, 160))
+            }
+            elevation = dp(16).toFloat()
+        }
+        val icon = ImageView(this).apply {
+            setImageResource(R.drawable.anim_loading_blue)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            background = ColorDrawable(Color.TRANSPARENT)
+            contentDescription = "Mengunduh patch ikon hero dan skill"
+        }
+        panel.addView(icon, LinearLayout.LayoutParams(-1, dp(118)).apply { bottomMargin = dp(5) })
+        panel.addView(label("RYUZA PATCH CENTER", 9f, Color.rgb(163, 199, 255), true).apply {
+            gravity = Gravity.CENTER; letterSpacing = 0.13f; setPadding(0, dp(6), 0, dp(5))
+        })
+        panel.addView(label("Mengunduh Fix Ikon", 19f, Color.WHITE, true).apply { gravity = Gravity.CENTER })
+        val status = label("Menghubungkan ke GitHub Release…", 10f, Color.rgb(173, 190, 220), false).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(14))
+        }
+        panel.addView(status)
+        val track = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(13), dp(12), dp(13), dp(12))
+            background = rounded(Color.rgb(34, 44, 72), 16)
+        }
+        val percent = label("0%", 25f, Color.WHITE, true)
+        track.addView(percent)
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            isIndeterminate = true
+            progress = 0
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(129, 163, 255))
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(66, 77, 106))
+        }
+        track.addView(bar, LinearLayout.LayoutParams(-1, dp(7)).apply { topMargin = dp(10); bottomMargin = dp(9) })
+        val detail = label("Menunggu data unduhan…", 9f, Color.rgb(179, 191, 216), false)
+        track.addView(detail)
+        panel.addView(track)
+        panel.addView(label("Jangan tutup aplikasi sampai proses unduh selesai.", 9f, Color.rgb(139, 155, 187), false).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(13), 0, 0)
+        })
+        dialog.setContentView(panel)
+        presentPremiumDialog(dialog, panel, widthDp = 360, dimAmount = 0.76f, animate = false)
+        patchProgressDialog = dialog
+        patchProgressBar = bar
+        patchProgressPercent = percent
+        patchProgressStatus = status
+        patchProgressDetail = detail
+        panel.alpha = 0.94f
+        panel.scaleX = 0.97f
+        panel.scaleY = 0.97f
+        panel.animate().alpha(1f).scaleX(1f).scaleY(1f)
+            .setDuration(220L).setInterpolator(DecelerateInterpolator()).start()
+    }
+
+    private fun updatePatchDownloadProgress(downloaded: Long, total: Long) {
+        runOnUiThread {
+            val dialog = patchProgressDialog ?: return@runOnUiThread
+            if (!dialog.isShowing) return@runOnUiThread
+            val bar = patchProgressBar ?: return@runOnUiThread
+            val percent = if (total > 0L) ((downloaded * 100.0) / total).toInt().coerceIn(0, 99) else 0
+            bar.isIndeterminate = total <= 0L
+            if (total > 0L) bar.setProgress(percent, true)
+            patchProgressPercent?.text = if (total > 0L) "$percent%" else "…"
+            patchProgressStatus?.text = if (total > 0L) "Sedang mengunduh file patch…" else "Mengunduh data dari server…"
+            patchProgressDetail?.text = if (total > 0L) "${formatBytes(downloaded)} / ${formatBytes(total)}" else "${formatBytes(downloaded)} diterima"
+        }
+    }
+
+    private fun completePatchDownload(file: File) {
+        patchDownloadInProgress = false
+        patchProgressBar?.let { it.isIndeterminate = false; it.setProgress(100, true) }
+        patchProgressPercent?.text = "100%"
+        patchProgressStatus?.text = "Unduhan selesai • memeriksa file ZIP…"
+        patchProgressDetail?.text = "${file.name} • ${formatBytes(file.length())}"
+        mainHandler.postDelayed({
+            patchProgressDialog?.dismiss()
+            clearPatchProgressReferences()
+            if (!isFinishing && !isDestroyed) beginHeadIconPatchInstallation(file)
+        }, 420L)
+    }
+
+    private fun failPatchDownload(message: String) {
+        patchDownloadInProgress = false
+        patchProgressBar?.isIndeterminate = false
+        patchProgressPercent?.text = "!"
+        patchProgressStatus?.text = "Unduhan tidak berhasil"
+        patchProgressDetail?.text = message.take(180)
+        mainHandler.postDelayed({
+            patchProgressDialog?.dismiss()
+            clearPatchProgressReferences()
+            if (!isFinishing && !isDestroyed) {
+                showAnimatedResultPopup(false, "PATCH GAGAL DIUNDUH", "File perbaikan ikon hero dan skill belum dapat diunduh.", message)
+            }
+        }, 700L)
+    }
+
+    private fun clearPatchProgressReferences() {
+        patchProgressDialog = null
+        patchProgressBar = null
+        patchProgressPercent = null
+        patchProgressStatus = null
+        patchProgressDetail = null
+    }
+
+    private fun beginHeadIconPatchInstallation(file: File) {
+        if (!file.exists() || file.length() <= 0L) {
+            showAnimatedResultPopup(false, "FILE PATCH TIDAK ADA", "File hasil unduhan tidak ditemukan.", file.absolutePath)
+            return
+        }
+        scannerDownloadZipPath = null
+        zipUri = Uri.fromFile(file)
+        zipName = file.name
+        zipNameText.text = zipName
+        selectedFolders.clear()
+        folderContainer.removeAllViews()
+        folderSummary.text = "Patch ikon diunduh • memvalidasi folder asset secara otomatis…"
+        validatorText.text = "Menunggu pemeriksaan ZIP patch…"
+        extractButton.isEnabled = false
+        pendingDownloadInstallAfterScan = true
+        autoInstallFromDownload = true
+        selectPage(3)
+        if (extractService != null) {
+            scanZip()
+        } else {
+            pendingScan = true
+            setStatus("Menghubungkan Shizuku sebelum memasang patch ikon…", true)
+            checkShizuku()
         }
     }
 
