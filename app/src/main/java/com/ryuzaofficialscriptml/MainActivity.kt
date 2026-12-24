@@ -4795,6 +4795,29 @@ class MainActivity : Activity() {
         showAnimatedResultPopup(false, "ZIP ERROR", message, "Detail error: $shortDetail")
     }
 
+    /** Crossfades between two bundled result illustrations without creating a new dialog. */
+    @Suppress("DEPRECATION")
+    private fun crossfadeIllustration(
+        image: ImageView,
+        fromRes: Int,
+        toRes: Int,
+        durationMs: Long
+    ) {
+        if (isFinishing || isDestroyed) return
+        try {
+            val fromDrawable = resources.getDrawable(fromRes).mutate()
+            val toDrawable = resources.getDrawable(toRes).mutate()
+            val transition = TransitionDrawable(arrayOf(fromDrawable, toDrawable)).apply {
+                isCrossFadeEnabled = true
+            }
+            image.setImageDrawable(transition)
+            transition.startTransition(durationMs.coerceIn(150L, 1_500L).toInt())
+        } catch (error: Exception) {
+            Log.w("RyuzaIllustration", "Gagal melakukan crossfade ilustrasi", error)
+            image.setImageResource(toRes)
+        }
+    }
+
     private fun resultIllustrationFrames(success: Boolean, title: String): IntArray {
         val normalized = title.uppercase(Locale.ROOT)
         return when {
