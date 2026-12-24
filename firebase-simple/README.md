@@ -2,19 +2,19 @@
 
 Project ID: `skinml-8871f`
 
-Dashboard Admin utama tetap tersedia di root project sebagai `admiserial-live-stats.html`. Dashboard ini mempertahankan login admin, pengelolaan serial key, pemantauan perangkat, total HP unik yang pernah login, dan pengiriman pengumuman. Hanya tab Admin Update Center yang dihapus. Folder Firebase Hosting ini hanya memuat konfigurasi rules/backend.
+## Versi project
+APK Ryuza Official Script `2.5.7` (versionCode `57`), package `com.ryuzaofficialscriptml`.
+
+## Firebase Rules
+Gunakan `database.rules.json` atau `Ryuza-Realtime-Database-Rules-v2.5.7.json`. Rules ini mempertahankan autentikasi lisensi, presence perangkat, diagnostik Admin, appControl, pengumuman, serta event pemasangan privat Admin. Rules juga menambahkan `/communityScriptActivity` untuk notifikasi pemasangan script anonim kepada anggota yang memiliki lisensi aktif.
+
+Feed komunitas hanya berisi `fileName` dan `createdAtMs`. UID, serial key, path penyimpanan, isi ZIP, IMEI, dan lokasi tidak dikirim ke feed tersebut. Pengguna aktif dan Admin dapat membaca feed; hanya pengguna dengan lisensi aktif dapat menambahkan event baru.
 
 ## Mengatur versi terbaru
-Buka Firebase Console → Realtime Database → Data → `/appControl`, kemudian ubah `latestVersionCode` dan `latestVersionName`. Untuk v2.4.8 gunakan `48` dan `2.4.8`. Pastikan `minSupportedVersionCode` bernilai `0` selama transisi agar APK lama tidak terjebak pada layar update wajib lama.
+Buka Firebase Console → Realtime Database → Data → `/appControl`, kemudian atur `latestVersionCode: 57`, `latestVersionName: "2.5.7"`, dan `minSupportedVersionCode` sesuai kebijakan rilis. Nilai `0` berarti tidak memaksa upgrade minimum.
 
-## Mengirim pemberitahuan ke APK lama
-Buka `/appNotifications` lalu tambahkan child baru ber-ID unik, dengan `title`, `body`, `url`, `createdAtMs` (angka Unix milidetik saat ini), dan `active: true`. Contoh lengkap ada di `../docs/VERSION-NOTICE-SETUP-ID.md`. APK lama v2.3.4 ke atas dapat menerima broadcast saat aplikasi sedang aktif.
-
-## Aturan database
-Gunakan `database.rules.json` yang sudah ada. File rules sengaja dipertahankan supaya login serial key dan presence yang sudah terhubung tidak berubah.
+## Notifikasi aktivitas pemasangan
+APK mengirim event setelah proses ekstraksi berhasil. Anggota lain yang sedang membuka aplikasi memeriksa feed secara berkala dan dapat menerima notifikasi sistem. Untuk notifikasi push saat aplikasi tertutup, diperlukan Firebase Cloud Messaging dan backend pengirim; polling aplikasi saat aktif belum memberikan jaminan push di background.
 
 ## Pengelolaan lisensi
-Tidak ada halaman Admin di project ini. Pengelolaan autentikasi dan data lisensi dilakukan melalui Firebase Console. Jangan menghapus node `/licenses`, `/presence`, atau `/admins` yang sudah dipakai.
-
-
-Pengaturan batas minimum versi sekarang dilakukan melalui menu **Versi Minimum** di dashboard Admin. Menu ini menyimpan `minSupportedVersionCode` bersama `latestVersionCode`, `latestVersionName`, dan `updateMessage` di `/appControl`.
+Pengelolaan autentikasi dan data lisensi tetap dilakukan melalui dashboard Admin/Firebase. Jangan menghapus node `/licenses`, `/presence`, atau `/admins`.

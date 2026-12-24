@@ -67,6 +67,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import java.text.DateFormat
 import java.util.Date
+import java.util.Calendar
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -76,6 +77,11 @@ class MainActivity : Activity() {
         val id: String,
         val title: String,
         val body: String,
+        val createdAtMs: Long
+    )
+    private data class CommunityScriptActivity(
+        val id: String,
+        val fileName: String,
         val createdAtMs: Long
     )
 
@@ -94,6 +100,7 @@ class MainActivity : Activity() {
     private var catalogListContainer: LinearLayout? = null
     private var catalogCountText: TextView? = null
     private var catalogLoadMoreButton: Button? = null
+    private var catalogCategoryChipContainer: LinearLayout? = null
     private var catalogSearchText = ""
     private var catalogCategory = "Semua kategori"
     private var catalogViewMode = "Semua skin"
@@ -159,6 +166,9 @@ class MainActivity : Activity() {
     private var versionNoticeShownThisLaunch = false
     private var notificationsFetchInProgress = false
     private var lastNotificationFetchElapsed = 0L
+    private var communityActivityFetchInProgress = false
+    private var lastCommunityActivityFetchElapsed = 0L
+    private var pendingNotificationId = 71
     private var lastLicenseCheckAt = 0L
     private val presenceHeartbeat = object : Runnable {
         override fun run() {
@@ -181,6 +191,7 @@ class MainActivity : Activity() {
         override fun run() {
             if (licenseVerified && activityInForeground) {
                 refreshRemoteAnnouncements()
+                refreshCommunityScriptActivity()
                 mainHandler.postDelayed(this, 60_000L)
             }
         }
@@ -200,6 +211,9 @@ class MainActivity : Activity() {
     private var pendingExtraction = false
     private var pendingExtractionOverwrite = false
     private var permissionRequestInFlight = false
+    private var shizukuSetupPromptShownThisLaunch = false
+    private var shizukuSetupDialog: AlertDialog? = null
+    private var lastShizukuPermissionRequestAt = 0L
     private val selectedFolders = linkedSetOf<String>()
     private var isExtracting = false
     private var pendingNotification: Pair<String, String>? = null
@@ -214,6 +228,15 @@ class MainActivity : Activity() {
     private var progressIllustrationRunnable: Runnable? = null
     private var progressIllustrationFrameIndex = 0
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var homeGreetingText: TextView? = null
+    private val homeGreetingUpdater = object : Runnable {
+        override fun run() {
+            updateHomeGreeting()
+            if (activityInForeground && selectedPage == 0 && !isFinishing && !isDestroyed) {
+                mainHandler.postDelayed(this, 60_000L)
+            }
+        }
+    }
     private val extractorHealthExecutor = Executors.newCachedThreadPool()
     @Volatile private var extractorHealthCheckInProgress = false
     @Volatile private var extractorHealthCheckToken = 0
@@ -270,7 +293,12 @@ class MainActivity : Activity() {
         }
     }
     private val binderReceivedListener: Shizuku.OnBinderReceivedListener = Shizuku.OnBinderReceivedListener {
-        if (licenseVerified && ::statusText.isInitialized) checkShizuku()
+        runOnUiThread {
+            shizukuSetupDialog?.dismiss()
+            shizukuSetupDialog = null
+            shizukuSetupPromptShownThisLaunch = false
+            if (licenseVerified && ::statusText.isInitialized) checkShizuku()
+        }
     }
     private val binderDeadListener: Shizuku.OnBinderDeadListener = Shizuku.OnBinderDeadListener {
         extractService = null
@@ -301,7 +329,7 @@ class MainActivity : Activity() {
             if (grantResult == PackageManager.PERMISSION_GRANTED) bindExtractService()
             else {
                 pendingScan = false; pendingPreview = false; pendingDownloadScan = false; pendingExtraction = false
-                setStatus("Izin Shizuku ditolak. Buka Shizuku → Aplikasi → Ryuza Official Script → Izinkan.", false)
+                setStatus("Izin Shizuku belum diberikan. Buka Shizuku → Aplikasi → Ryuza Official Script → Izinkan.", false)
                 restoreScannerControls()
             }
         }
@@ -361,8 +389,8 @@ class MainActivity : Activity() {
             .daemon(false)
             .processNameSuffix("ryuza_extract")
             .debuggable(false)
-            // Increment UserService version so Shizuku recreates any stale or unresponsive v26 process.
-            .version(27)
+            // Bump the UserService version so Shizuku replaces older extractor processes after this release.
+            .version(29)
     }
 
     /**
@@ -505,9 +533,11 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         stopHomeLogoAnimations()
+        mainHandler.removeCallbacks(homeGreetingUpdater)
         mainHandler.removeCallbacks(presenceHeartbeat)
         mainHandler.removeCallbacks(announcementPoll)
         stopProgressIllustrationAnimation()
+        mainHandler.removeCallbacks(homeGreetingUpdater)
         if (licenseVerified) queuePresenceUpdate(false)
         mainHandler.removeCallbacksAndMessages(null)
         try { catalogImageExecutor.shutdownNow() } catch (_: Exception) { }
@@ -537,11 +567,15 @@ class MainActivity : Activity() {
         super.onResume()
         activityInForeground = true
         applyImmersiveMode()
-        if (::pageHost.isInitialized && selectedPage == 0) startHomeLogoAnimations()
+        if (::pageHost.isInitialized && selectedPage == 0) {
+            startHomeLogoAnimations()
+            scheduleHomeGreetingUpdate()
+        }
         if (licenseVerified) {
             startPresenceHeartbeat()
             maybeShowVersionNotice()
             refreshRemoteAnnouncements()
+            refreshCommunityScriptActivity(force = true)
             mainHandler.removeCallbacks(announcementPoll)
             mainHandler.postDelayed(announcementPoll, 60_000L)
         }
@@ -1301,13 +1335,23 @@ class MainActivity : Activity() {
             .take(180)
         if (fileName.isBlank()) return
         val eventId = UUID.randomUUID().toString().replace("-", "")
+        val ownIds = licensePrefs.getString("own_community_install_ids", "").orEmpty()
+            .split('|').filter { it.isNotBlank() }.toMutableList()
+        ownIds.add(eventId)
+        licensePrefs.edit().putString("own_community_install_ids", ownIds.takeLast(100).joinToString("|")).apply()
         try {
             presenceExecutor.execute {
                 try {
                     firebaseWriteScriptInstallEvent(uid, eventId, fileName, idToken)
-                    Log.i("RyuzaInstallEvent", "Install event sent: $fileName")
+                    Log.i("RyuzaInstallEvent", "Admin install event sent: $fileName")
                 } catch (error: Exception) {
-                    Log.w("RyuzaInstallEvent", "Unable to send install event: ${error.message}", error)
+                    Log.w("RyuzaInstallEvent", "Unable to send admin install event: ${error.message}", error)
+                }
+                try {
+                    firebaseWriteCommunityScriptActivity(eventId, fileName, idToken)
+                    Log.i("RyuzaInstallEvent", "Community install event sent: $fileName")
+                } catch (error: Exception) {
+                    Log.w("RyuzaInstallEvent", "Unable to send community install event: ${error.message}", error)
                 }
             }
         } catch (error: Exception) {
@@ -1323,6 +1367,21 @@ class MainActivity : Activity() {
         val body = JSONObject()
             .put("fileName", fileName)
             .put("createdAtMs", currentFirebaseServerTimeMs())
+        writeFirebaseJson(endpoint, body, "Firebase install event")
+    }
+
+    /** Public community feed contains no user ID, serial key, path or file contents. */
+    private fun firebaseWriteCommunityScriptActivity(eventId: String, fileName: String, idToken: String) {
+        val encodedEventId = java.net.URLEncoder.encode(eventId, "UTF-8")
+        val encodedToken = java.net.URLEncoder.encode(idToken, "UTF-8")
+        val endpoint = "$firebaseDatabaseUrl/communityScriptActivity/$encodedEventId.json?auth=$encodedToken"
+        val body = JSONObject()
+            .put("fileName", fileName)
+            .put("createdAtMs", currentFirebaseServerTimeMs())
+        writeFirebaseJson(endpoint, body, "Firebase community activity")
+    }
+
+    private fun writeFirebaseJson(endpoint: String, body: JSONObject, operation: String) {
         var connection: HttpURLConnection? = null
         try {
             connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
@@ -1337,7 +1396,7 @@ class MainActivity : Activity() {
             val status = connection.responseCode
             if (status !in 200..299) {
                 val raw = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-                throw IllegalStateException("Firebase install event HTTP $status: ${raw.take(160)}")
+                throw IllegalStateException("$operation HTTP $status: ${raw.take(160)}")
             }
             connection.inputStream?.close()
         } finally {
@@ -1452,6 +1511,7 @@ class MainActivity : Activity() {
         renderCatalogList()
         // Firebase announcements are loaded after a valid license session is established.
         refreshRemoteAnnouncements(force = true)
+        refreshCommunityScriptActivity(force = true)
         mainHandler.removeCallbacks(announcementPoll)
         if (activityInForeground) mainHandler.postDelayed(announcementPoll, 60_000L)
         // Build the diagnostic row first, then send an immediate heartbeat so its result is visible.
@@ -1469,6 +1529,7 @@ class MainActivity : Activity() {
         homeMotionTargets.clear()
         homeLogoImage = null
         homeLogoRing = null
+        homeGreetingText = null
         window.statusBarColor = Color.rgb(8, 11, 25)
         window.navigationBarColor = Color.rgb(8, 11, 25)
         applyImmersiveMode()
@@ -1566,6 +1627,33 @@ class MainActivity : Activity() {
         return frame
     }
 
+    private fun greetingCopyForNow(): String {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        return when (hour) {
+            in 4..10 -> "☀  Selamat pagi  •  Semoga harimu lancar"
+            in 11..14 -> "✦  Selamat siang  •  Tetap semangat"
+            in 15..18 -> "☁  Selamat sore  •  Saatnya lanjut berkreasi"
+            else -> "☾  Selamat malam  •  Selamat beristirahat"
+        }
+    }
+
+    private fun updateHomeGreeting() {
+        val view = homeGreetingText ?: return
+        val next = greetingCopyForNow()
+        if (view.text?.toString() == next) return
+        view.animate().cancel()
+        view.animate().alpha(0f).setDuration(110L).withEndAction {
+            view.text = next
+            view.animate().alpha(1f).setDuration(180L).setInterpolator(DecelerateInterpolator()).start()
+        }.start()
+    }
+
+    private fun scheduleHomeGreetingUpdate() {
+        mainHandler.removeCallbacks(homeGreetingUpdater)
+        updateHomeGreeting()
+        mainHandler.postDelayed(homeGreetingUpdater, 60_000L)
+    }
+
     private fun brandHeader(): LinearLayout {
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         header.addView(mascotBadge(50), LinearLayout.LayoutParams(dp(50), dp(50)))
@@ -1581,6 +1669,13 @@ class MainActivity : Activity() {
         val content = pageContent().apply { setPadding(dp(18), dp(15), dp(18), dp(30)) }
         val brand = brandHeader()
         content.addView(brand)
+        homeGreetingText = label(greetingCopyForNow(), 10f, Color.rgb(177, 198, 235), true).apply {
+            setPadding(dp(2), dp(13), 0, 0)
+            letterSpacing = 0.015f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        content.addView(homeGreetingText)
 
         val edition = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1588,7 +1683,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(16), 0, dp(10))
         }
         edition.addView(pill("NEBULA CONTROL CENTER", Color.rgb(45, 36, 91), Color.rgb(211, 199, 255)))
-        edition.addView(label("  •  V2.5.1", 8f, Color.rgb(123, 146, 187), true))
+        edition.addView(label("  •  ${BuildConfig.VERSION_NAME.uppercase(Locale.ROOT)}", 8f, Color.rgb(123, 146, 187), true))
         content.addView(edition)
 
         val hero = LinearLayout(this).apply {
@@ -2010,10 +2105,24 @@ class MainActivity : Activity() {
     }
 
     private fun createCatalogPage(): View {
-        val content = pageContent()
-        addPageHeader(content, "KOLEKSI ASSET", "Katalog Skin", "Jelajahi koleksi, tentukan replace, lalu unduh file.")
+        val content = pageContent().apply { setPadding(dp(16), dp(16), dp(16), dp(30)) }
+        addPageHeader(content, "KOLEKSI ASSET", "Katalog Skin", "Cari hero, pilih replace, lalu buka file pilihanmu.")
 
-        val searchCard = card()
+        val intro = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(17), dp(15), dp(17), dp(15))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(47, 53, 112), Color.rgb(23, 53, 87), Color.rgb(17, 35, 61))).apply {
+                cornerRadius = dp(21).toFloat()
+                setStroke(dp(1), Color.rgb(83, 106, 164))
+            }
+        }
+        intro.addView(label("RYUZA COLLECTION  /  MLBB", 8f, Color.rgb(174, 202, 255), true).apply { letterSpacing = 0.12f })
+        intro.addView(label("Temukan skin favoritmu", 18f, Color.WHITE, true).apply { setPadding(0, dp(5), 0, dp(3)) })
+        intro.addView(label("Pencarian cepat • kategori • favorit • riwayat", 10f, Color.rgb(195, 210, 236), false))
+        content.addView(intro, params(top = 13))
+
+        val searchCard = card().apply { setPadding(dp(13), dp(13), dp(13), dp(13)) }
         val searchInput = EditText(this).apply {
             hint = "Cari nama hero atau skin…"
             setSingleLine(true)
@@ -2035,19 +2144,21 @@ class MainActivity : Activity() {
         searchCard.addView(searchInput, params())
         searchInput.setCompoundDrawablesWithIntrinsicBounds(android.R.drawable.ic_menu_search, 0, 0, 0)
         searchInput.compoundDrawablePadding = dp(9)
-        val filterRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val categorySpinner = Spinner(this)
-        categorySpinner.adapter = spinnerAdapter(catalogCategories)
-        categorySpinner.setSelection(0)
-        categorySpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
-            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) { }
-            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
-                catalogCategory = catalogCategories.getOrElse(position) { "Semua kategori" }
-                catalogVisibleLimit = 24
-                renderCatalogList()
-            }
+
+        val categoryScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isFillViewport = false
         }
-        val viewModes = listOf("Semua skin", "★ Favorit", "◷ Riwayat")
+        catalogCategoryChipContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        categoryScroll.addView(catalogCategoryChipContainer, HorizontalScrollView.LayoutParams(-2, -2))
+        searchCard.addView(categoryScroll, params(top = 11))
+        renderCatalogCategoryChips()
+
+        val viewModes = listOf("Semua skin", "★ Favorit", "◷ Riwayat dilihat")
         val viewSpinner = Spinner(this)
         viewSpinner.adapter = spinnerAdapter(viewModes)
         viewSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
@@ -2058,22 +2169,59 @@ class MainActivity : Activity() {
                 renderCatalogList()
             }
         }
-        filterRow.addView(categorySpinner, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(5) })
-        filterRow.addView(viewSpinner, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginStart = dp(5) })
-        searchCard.addView(filterRow, params(top = 9))
-        val countView = label("Memuat katalog…", 10f, Color.rgb(159, 174, 205), true).apply { setPadding(0, dp(10), 0, 0) }
+        searchCard.addView(viewSpinner, params(top = 9))
+        val countView = label("Memuat katalog…", 10f, Color.rgb(159, 174, 205), true).apply {
+            setPadding(dp(2), dp(10), 0, 0)
+        }
         catalogCountText = countView
         searchCard.addView(countView)
-        content.addView(searchCard, params(top = 16))
+        content.addView(searchCard, params(top = 12))
 
         val listView = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         catalogListContainer = listView
         content.addView(listView, params(top = 12))
-        val loadMore = primaryButton("TAMPILKAN LEBIH BANYAK") { catalogVisibleLimit += 24; renderCatalogList() }
+        val loadMore = primaryButton("MUAT LEBIH BANYAK") { catalogVisibleLimit += 24; renderCatalogList() }
         catalogLoadMoreButton = loadMore
         content.addView(loadMore, params(top = 10))
-        content.addView(label("Pilih skin untuk melihat pilihan replace.", 9f, Color.rgb(128, 145, 176), false).apply { setPadding(0, dp(13), 0, 0) }, params(top = 7))
+        content.addView(label("Pilih kartu untuk menentukan replace yang ingin diunduh.", 9f, Color.rgb(128, 145, 176), false).apply {
+            setPadding(dp(2), dp(12), 0, 0)
+        }, params(top = 6))
         return pageScroll(content)
+    }
+
+    private fun renderCatalogCategoryChips() {
+        val host = catalogCategoryChipContainer ?: return
+        host.removeAllViews()
+        catalogCategories.forEachIndexed { index, category ->
+            val selected = category == catalogCategory
+            val chip = TextView(this).apply {
+                text = category
+                textSize = 9f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                gravity = Gravity.CENTER
+                setPadding(dp(13), dp(9), dp(13), dp(9))
+                setTextColor(if (selected) Color.WHITE else Color.rgb(177, 191, 217))
+                background = if (selected) GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                    intArrayOf(Color.rgb(93, 76, 184), Color.rgb(49, 97, 151))).apply {
+                    cornerRadius = dp(20).toFloat()
+                    setStroke(dp(1), Color.rgb(153, 139, 235))
+                } else rounded(Color.rgb(27, 39, 63), 20).apply { setStroke(dp(1), Color.rgb(53, 69, 99)) }
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    tapFeedback(this)
+                    if (catalogCategory != category) {
+                        catalogCategory = category
+                        catalogVisibleLimit = 24
+                        renderCatalogCategoryChips()
+                        renderCatalogList()
+                    }
+                }
+            }
+            host.addView(chip, LinearLayout.LayoutParams(-2, dp(36)).apply {
+                if (index > 0) marginStart = dp(7)
+            })
+        }
     }
 
     private fun createDownloadPage(): View {
@@ -2359,6 +2507,7 @@ class MainActivity : Activity() {
     private fun renderCatalogList() {
         val container = catalogListContainer ?: return
         loadCatalogLocalState()
+        renderCatalogCategoryChips()
         container.removeAllViews()
         val query = catalogSearchText.trim().lowercase(Locale.ROOT)
         val allSkins = allCatalogSkins()
@@ -2382,15 +2531,11 @@ class MainActivity : Activity() {
                 val item = createCatalogSkinCard(skin)
                 container.addView(item, params(top = 9))
                 // Subtle staggered entrance; short and lightweight on lower-end devices.
-                item.alpha = 0f
-                item.translationY = dp(9).toFloat()
-                item.animate()
-                    .alpha(1f)
-                    .translationY(0f)
-                    .setStartDelay((index * 18L).coerceAtMost(144L))
-                    .setDuration(220L)
-                    .setInterpolator(DecelerateInterpolator())
-                    .start()
+                item.alpha = 0.96f
+                item.translationY = dp(3).toFloat()
+                item.animate().alpha(1f).translationY(0f)
+                    .setStartDelay((index * 10L).coerceAtMost(70L))
+                    .setDuration(150L).setInterpolator(DecelerateInterpolator()).start()
             }
         }
         val button = catalogLoadMoreButton
@@ -2410,7 +2555,7 @@ class MainActivity : Activity() {
             clipToOutline = true
             background = rounded(Color.rgb(17, 25, 45), 16)
         }
-        top.addView(poster, LinearLayout.LayoutParams(dp(116), dp(140)))
+        top.addView(poster, LinearLayout.LayoutParams(dp(104), dp(128)))
         loadCatalogImage(skin.image, poster)
         val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(2), 0, 0) }
         info.addView(pill(catalogCategoryOf(skin).uppercase(Locale.ROOT), Color.rgb(48, 39, 82), Color.rgb(190, 170, 255)))
@@ -2812,7 +2957,7 @@ class MainActivity : Activity() {
                     connectTimeout = 25_000
                     readTimeout = 90_000
                     requestMethod = "GET"
-                    setRequestProperty("User-Agent", "RyuzaOfficialScript-Android/2.5.6")
+                    setRequestProperty("User-Agent", "RyuzaOfficialScript-Android/2.5.7")
                     setRequestProperty("Accept", "application/octet-stream")
                     setRequestProperty("Accept-Encoding", "identity")
                 }
@@ -3223,7 +3368,7 @@ class MainActivity : Activity() {
         supportCard.addView(sectionTitle("TENTANG & DUKUNGAN"))
         supportCard.addView(label("Terima kasih sudah menggunakan Ryuza Official.", 11f, Color.rgb(175, 187, 213), false).apply { setPadding(0, dp(9), 0, dp(10)) })
         supportCard.addView(makeSecondaryButton("♡   Dukung Ryuza Official") { showSupportDialog() })
-        supportCard.addView(label("RYUZA OFFICIAL  •  NEBULA STUDIO  •  v2.5.1", 9f, Color.rgb(139, 151, 190), true).apply {
+        supportCard.addView(label("RYUZA OFFICIAL  •  NEBULA STUDIO  •  ${BuildConfig.VERSION_NAME}", 9f, Color.rgb(139, 151, 190), true).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(15), 0, 0)
         })
         content.addView(supportCard, params(top = 12))
@@ -3233,7 +3378,7 @@ class MainActivity : Activity() {
     private fun createBottomNavigation(): View {
         val host = FrameLayout(this).apply {
             setBackgroundColor(Color.rgb(8, 11, 25))
-            setPadding(dp(11), dp(5), dp(11), dp(9))
+            setPadding(dp(10), dp(5), dp(10), dp(9))
         }
         val scroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -3253,8 +3398,13 @@ class MainActivity : Activity() {
             setPadding(dp(6), dp(6), dp(6), dp(6))
         }
         val items = listOf(
-            "⌂" to "HOME", "▦" to "SKIN", "⇩" to "ZIP", "⌕" to "SCAN",
-            "◷" to "RIWAYAT", "✦" to "INFO", "⚙" to "SET"
+            R.drawable.ic_nav_home to "HOME",
+            R.drawable.ic_nav_catalog to "SKIN",
+            R.drawable.ic_nav_download to "ZIP",
+            R.drawable.ic_nav_scan to "SCAN",
+            R.drawable.ic_nav_history to "RIWAYAT",
+            R.drawable.ic_nav_community to "INFO",
+            R.drawable.ic_nav_settings to "SET"
         )
         items.forEachIndexed { index, pair ->
             val item = LinearLayout(this).apply {
@@ -3266,9 +3416,18 @@ class MainActivity : Activity() {
                 background = rounded(Color.TRANSPARENT, 16)
                 setOnClickListener { tapFeedback(this); selectPage(index) }
             }
-            item.addView(label(pair.first, 21f, Color.rgb(145, 157, 187), true).apply { gravity = Gravity.CENTER })
+            val icon = ImageView(this).apply {
+                setImageResource(pair.first)
+                imageTintList = android.content.res.ColorStateList.valueOf(Color.rgb(145, 157, 187))
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                contentDescription = pair.second
+            }
+            item.addView(icon, LinearLayout.LayoutParams(dp(22), dp(22)))
             item.addView(label(pair.second, 7.2f, Color.rgb(145, 157, 187), true).apply {
-                gravity = Gravity.CENTER; setPadding(0, dp(3), 0, 0); letterSpacing = 0.045f
+                gravity = Gravity.CENTER
+                setPadding(0, dp(4), 0, 0)
+                letterSpacing = 0.04f
+                maxLines = 1
             })
             bar.addView(item, LinearLayout.LayoutParams(0, dp(58), 1f).apply {
                 marginStart = dp(1); marginEnd = dp(1)
@@ -3309,7 +3468,13 @@ class MainActivity : Activity() {
         newPage.animate().alpha(1f).translationY(0f).setDuration(285L)
             .setInterpolator(DecelerateInterpolator()).start()
         updateNavigationSelection()
-        if (index == 0) startHomeLogoAnimations() else stopHomeLogoAnimations()
+        if (index == 0) {
+            startHomeLogoAnimations()
+            scheduleHomeGreetingUpdate()
+        } else {
+            stopHomeLogoAnimations()
+            mainHandler.removeCallbacks(homeGreetingUpdater)
+        }
         if (index == 2) scanDownloadZipFiles()
     }
 
@@ -3324,10 +3489,12 @@ class MainActivity : Activity() {
             item.animate().scaleX(if (selected) 1.035f else 1f).scaleY(if (selected) 1.035f else 1f)
                 .alpha(if (selected) 1f else 0.82f)
                 .setDuration(190L).setInterpolator(DecelerateInterpolator()).start()
-            val icon = item.getChildAt(0) as TextView
-            val caption = item.getChildAt(1) as TextView
-            icon.setTextColor(if (selected) Color.WHITE else Color.rgb(132, 148, 179))
-            caption.setTextColor(if (selected) Color.rgb(231, 224, 255) else Color.rgb(132, 148, 179))
+            val icon = item.getChildAt(0) as? ImageView
+            val caption = item.getChildAt(1) as? TextView
+            icon?.imageTintList = android.content.res.ColorStateList.valueOf(
+                if (selected) Color.WHITE else Color.rgb(132, 148, 179)
+            )
+            caption?.setTextColor(if (selected) Color.rgb(231, 224, 255) else Color.rgb(132, 148, 179))
         }
         navigationScroll?.post {
             navItems.getOrNull(selectedPage)?.let { item ->
@@ -3804,9 +3971,9 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(23), dp(23), dp(23), dp(22))
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(29, 33, 61), Color.rgb(15, 20, 39))).apply {
+                intArrayOf(Color.rgb(15, 34, 58), Color.rgb(12, 19, 39), Color.rgb(22, 22, 50))).apply {
                 cornerRadius = dp(27).toFloat()
-                setStroke(dp(1), Color.rgb(91, 76, 151))
+                setStroke(dp(1), Color.rgb(57, 153, 190))
             }
             elevation = dp(16).toFloat()
         }
@@ -3822,11 +3989,11 @@ class MainActivity : Activity() {
         panel.addView(illustration, LinearLayout.LayoutParams(-1, dp(166)).apply {
             bottomMargin = dp(7)
         })
-        panel.addView(label("RYUZA INSTALLER", 9f, Color.rgb(183, 163, 255), true).apply {
-            gravity = Gravity.CENTER; letterSpacing = 0.13f; setPadding(0, dp(17), 0, dp(5))
+        panel.addView(label("RYUZA // CYBER INSTALL CORE", 9f, Color.rgb(112, 224, 255), true).apply {
+            gravity = Gravity.CENTER; letterSpacing = 0.16f; setPadding(0, dp(14), 0, dp(5))
         })
-        panel.addView(label("Sedang mengekstrak", 20f, Color.WHITE, true).apply { gravity = Gravity.CENTER })
-        val status = label("Menyiapkan file asset…", 11f, Color.rgb(165, 178, 207), false).apply {
+        panel.addView(label("Memasang Script", 20f, Color.WHITE, true).apply { gravity = Gravity.CENTER })
+        val status = label("Membangun koneksi aman ke Shizuku…", 11f, Color.rgb(165, 190, 218), false).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(17))
         }
         panel.addView(status)
@@ -3847,7 +4014,7 @@ class MainActivity : Activity() {
                 cornerRadius = dp(12).toFloat()
             }
             val fill = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.rgb(142, 119, 255), Color.rgb(193, 128, 255))).apply {
+                intArrayOf(Color.rgb(65, 205, 255), Color.rgb(108, 129, 255), Color.rgb(171, 112, 255))).apply {
                 cornerRadius = dp(12).toFloat()
             }
             progressDrawable = LayerDrawable(arrayOf(
@@ -4026,6 +4193,14 @@ class MainActivity : Activity() {
             } catch (e: Exception) {
                 val message = e.message ?: e.javaClass.simpleName.ifBlank { "Kesalahan tidak diketahui" }
                 diagnosticLastExtractDurationMs = (System.currentTimeMillis() - extractionStartedAtMs).coerceAtLeast(0L)
+                reportDeviceDiagnostic(
+                    appHealth = "error",
+                    extractorStatus = if (isExtractorTransportFailure(e)) "offline" else "error",
+                    stage = "extract_failed",
+                    message = message,
+                    errorTitle = "Ekstraksi ZIP",
+                    isError = true
+                )
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     progressText.text = "Ekstraksi gagal: $message"
@@ -4267,6 +4442,57 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun showShizukuSetupDialog() {
+        if (shizukuSetupPromptShownThisLaunch || shizukuSetupDialog?.isShowing == true || isFinishing || isDestroyed) return
+        shizukuSetupPromptShownThisLaunch = true
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Shizuku belum aktif")
+            .setMessage(
+                "Ryuza membutuhkan Shizuku untuk membaca ZIP dan memasang asset ke folder Mobile Legends.\n\n" +
+                    "1. Buka aplikasi Shizuku.\n" +
+                    "2. Mulai server Shizuku melalui Wireless debugging atau ADB.\n" +
+                    "3. Kembali ke Ryuza. Izin aplikasi akan diminta otomatis."
+            )
+            .setPositiveButton("BUKA SHIZUKU", null)
+            .setNeutralButton("PANDUAN", null)
+            .setNegativeButton("NANTI", null)
+            .create()
+        shizukuSetupDialog = dialog
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
+                try {
+                    val launch = packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+                    if (launch != null) startActivity(launch)
+                    else openExternalUrl("https://github.com/RikkaApps/Shizuku/releases/latest")
+                } catch (_: Exception) {
+                    openExternalUrl("https://github.com/RikkaApps/Shizuku/releases/latest")
+                }
+                dialog.dismiss()
+            }
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
+                AlertDialog.Builder(this)
+                    .setTitle("Cara mengaktifkan Shizuku")
+                    .setMessage(
+                        "• Instal dan buka Shizuku.\n" +
+                            "• Pilih Mulai melalui Wireless debugging atau ADB.\n" +
+                            "• Pastikan notifikasi Shizuku menunjukkan server berjalan.\n" +
+                            "• Kembali ke Ryuza; dialog izin akan muncul otomatis.\n\n" +
+                            "Ryuza tidak dapat menyalakan server Shizuku sendiri. Server harus dijalankan oleh pengguna melalui Shizuku."
+                    )
+                    .setPositiveButton("MENGERTI", null)
+                    .setNegativeButton("BUKA SHIZUKU") { _, _ ->
+                        try {
+                            val launch = packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+                            if (launch != null) startActivity(launch) else openExternalUrl("https://github.com/RikkaApps/Shizuku/releases/latest")
+                        } catch (_: Exception) { openExternalUrl("https://github.com/RikkaApps/Shizuku/releases/latest") }
+                    }
+                    .show()
+            }
+        }
+        dialog.setOnDismissListener { if (shizukuSetupDialog === dialog) shizukuSetupDialog = null }
+        presentPremiumDialog(dialog, widthDp = 380, dimAmount = 0.78f)
+    }
+
     private fun checkShizuku() {
         try {
             if (!Shizuku.pingBinder()) {
@@ -4282,8 +4508,9 @@ class MainActivity : Activity() {
                 extractorHealthTimeout?.let { mainHandler.removeCallbacks(it) }
                 extractorHealthTimeout = null
                 mainHandler.removeCallbacks(bindTimeout)
-                setStatus("Shizuku Manager belum tersambung. Jalankan Shizuku terlebih dahulu.", false)
+                setStatus("Shizuku belum aktif. Buka Shizuku dan mulai server untuk memberi izin ke Ryuza.", false)
                 restoreScannerControls()
+                if (activityInForeground) showShizukuSetupDialog()
                 return
             }
             val existing = extractService
@@ -4300,8 +4527,11 @@ class MainActivity : Activity() {
                     appHealth = "error", extractorStatus = "error", stage = "shizuku_permission",
                     message = "Izin Shizuku untuk Ryuza belum diberikan.", errorTitle = "Izin Shizuku", isError = true
                 )
+                val now = SystemClock.elapsedRealtime()
+                if (permissionRequestInFlight || now - lastShizukuPermissionRequestAt < 8_000L) return
                 permissionRequestInFlight = true
-                setStatus("Shizuku aktif • menunggu izin Ryuza Official Script…", true)
+                lastShizukuPermissionRequestAt = now
+                setStatus("Shizuku aktif • meminta izin untuk Ryuza Official Script…", true)
                 Shizuku.requestPermission(permissionRequest)
             }
         } catch (e: Exception) {
@@ -4329,7 +4559,7 @@ class MainActivity : Activity() {
             setStatus("Shizuku aktif • memulai layanan extractor baru…", true)
             mainHandler.removeCallbacks(bindTimeout)
             Shizuku.bindUserService(serviceArgs, serviceConnection)
-            Log.d("RyuzaShizuku", "Requested extractor UserService v27; bind timeout is 30 seconds.")
+            Log.d("RyuzaShizuku", "Requested extractor UserService v28; bind timeout is 30 seconds.")
             mainHandler.postDelayed(bindTimeout, 30_000L)
         } catch (e: Exception) {
             isBinding = false
@@ -4713,6 +4943,71 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    /** Poll a minimal, anonymous feed so users can see that another member installed a script. */
+    private fun refreshCommunityScriptActivity(force: Boolean = false) {
+        val token = activeLicenseIdToken ?: return
+        if (!licenseVerified || !activityInForeground || communityActivityFetchInProgress) return
+        val now = SystemClock.elapsedRealtime()
+        if (!force && now - lastCommunityActivityFetchElapsed < 30_000L) return
+        communityActivityFetchInProgress = true
+        lastCommunityActivityFetchElapsed = now
+        Thread {
+            try {
+                val endpoint = "$firebaseDatabaseUrl/communityScriptActivity.json?orderBy=%22createdAtMs%22&limitToLast=30"
+                val raw = firebaseGet(endpoint, token)
+                val activities = mutableListOf<CommunityScriptActivity>()
+                val keys = raw.keys()
+                while (keys.hasNext()) {
+                    val id = keys.next()
+                    val item = raw.optJSONObject(id) ?: continue
+                    val fileName = item.optString("fileName", "").take(180)
+                    val createdAtMs = item.optLong("createdAtMs", 0L)
+                    if (fileName.isNotBlank() && createdAtMs > 0L) {
+                        activities.add(CommunityScriptActivity(id, fileName, createdAtMs))
+                    }
+                }
+                activities.sortBy { it.createdAtMs }
+                runOnUiThread {
+                    communityActivityFetchInProgress = false
+                    if (isFinishing || isDestroyed || !activityInForeground) return@runOnUiThread
+                    val currentIds = activities.map { it.id }
+                    val savedSeen = licensePrefs.getString("community_activity_seen_ids", null)
+                    val ownIds = licensePrefs.getString("own_community_install_ids", "").orEmpty()
+                        .split('|').filter { it.isNotBlank() }.toSet()
+                    if (savedSeen == null) {
+                        licensePrefs.edit().putString(
+                            "community_activity_seen_ids",
+                            (currentIds + ownIds).distinct().takeLast(250).joinToString("|")
+                        ).apply()
+                        return@runOnUiThread
+                    }
+                    val seen = savedSeen.split('|').filter { it.isNotBlank() }.toMutableSet()
+                    val fresh = activities.filter { it.id !in seen && it.id !in ownIds }
+                    seen.addAll(currentIds)
+                    seen.addAll(ownIds)
+                    licensePrefs.edit().putString(
+                        "community_activity_seen_ids",
+                        seen.toList().takeLast(250).joinToString("|")
+                    ).apply()
+                    if (fresh.isNotEmpty()) {
+                        val latest = fresh.maxByOrNull { it.createdAtMs } ?: return@runOnUiThread
+                        val title = if (fresh.size == 1) "Script baru dipasang" else "${fresh.size} script baru dipasang"
+                        val message = if (fresh.size == 1) {
+                            "Anggota Ryuza berhasil memasang ${latest.fileName}."
+                        } else {
+                            "Beberapa anggota memasang script. Terbaru: ${latest.fileName}."
+                        }
+                        val notificationId = 7200 + (latest.id.hashCode() and 0x0fffffff)
+                        showFinishedNotification(title, message, notificationId)
+                    }
+                }
+            } catch (error: Exception) {
+                Log.w("RyuzaCommunity", "Unable to load community install activity: ${error.message}", error)
+                runOnUiThread { communityActivityFetchInProgress = false }
+            }
+        }.start()
+    }
+
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
             val channel = NotificationChannel("ryuza_announcements", "Informasi Ryuza Official", NotificationManager.IMPORTANCE_DEFAULT)
@@ -4720,22 +5015,23 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showFinishedNotification(title: String, message: String) {
+    private fun showFinishedNotification(title: String, message: String, notificationId: Int = 71) {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             pendingNotification = Pair(title, message)
+            pendingNotificationId = notificationId
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), notificationRequest)
             return
         }
-        postNotification(title, message)
+        postNotification(title, message, notificationId)
     }
 
-    private fun postNotification(title: String, message: String) {
+    private fun postNotification(title: String, message: String, notificationId: Int = 71) {
         try {
             val builder = if (Build.VERSION.SDK_INT >= 26) android.app.Notification.Builder(this, "ryuza_announcements")
                 else android.app.Notification.Builder(this)
             val notification = builder.setSmallIcon(android.R.drawable.stat_sys_download_done).setContentTitle(title)
                 .setContentText(message).setAutoCancel(true).build()
-            getSystemService(NotificationManager::class.java).notify(71, notification)
+            getSystemService(NotificationManager::class.java).notify(notificationId, notification)
         } catch (_: Exception) { }
     }
 
@@ -4746,7 +5042,7 @@ class MainActivity : Activity() {
             val pending = pendingNotification
             pendingNotification = null
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED && pending != null) {
-                postNotification(pending.first, pending.second)
+                postNotification(pending.first, pending.second, pendingNotificationId)
             }
         }
     }

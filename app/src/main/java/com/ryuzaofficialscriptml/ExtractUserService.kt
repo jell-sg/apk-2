@@ -197,7 +197,12 @@ class ExtractUserService : IExtractService.Stub() {
             val descriptorPath = File("/proc/self/fd/${fd.fd}")
             if (descriptorPath.exists()) {
                 val zip = ZipFile(descriptorPath)
-                return ZipFileArchive(zip, sourceDescriptor = fd)
+                if (zip.size() > 0) {
+                    return ZipFileArchive(zip, sourceDescriptor = fd)
+                }
+                // Some repacked archives expose readable local records but an empty central
+                // directory. Stage them and let the sequential reader attempt a safe fallback.
+                try { zip.close() } catch (_: Exception) { }
             }
         } catch (_: Exception) {
             // Some content providers expose a pipe instead of a seekable file descriptor.
@@ -479,8 +484,9 @@ class ExtractUserService : IExtractService.Stub() {
                     }
                 }
                 outFile.parentFile?.let { if (!it.exists() && !it.mkdirs()) throw IOException("Gagal membuat subfolder assets.") }
+                val temporaryOutput = File(outFile.parentFile, ".${outFile.name}.ryuza-${System.nanoTime()}.part")
                 try {
-                    FileOutputStream(outFile).buffered().use { output ->
+                    FileOutputStream(temporaryOutput).buffered().use { output ->
                         val buffer = ByteArray(32 * 1024)
                         while (true) {
                             val read = input.read(buffer)
@@ -497,8 +503,20 @@ class ExtractUserService : IExtractService.Stub() {
                             }
                         }
                     }
+                    // Recheck a possible race before the atomic same-directory rename.
+                    if (outFile.exists() && !overwriteExisting) {
+                        temporaryOutput.delete()
+                        skipped++
+                        processed++
+                        try { callback.onProgress(processed, selectedFileCount, bytesProcessed, totalBytes) } catch (_: RemoteException) { }
+                        return@forEachEntry
+                    }
+                    Os.rename(temporaryOutput.absolutePath, outFile.absolutePath)
                 } catch (error: Exception) {
+                    try { temporaryOutput.delete() } catch (_: Exception) { }
                     throw IOException("Gagal mengekstrak '${entry.name}' (metode ${entry.method}): ${error.message ?: error.javaClass.simpleName}", error)
+                } finally {
+                    try { if (temporaryOutput.exists()) temporaryOutput.delete() } catch (_: Exception) { }
                 }
                 extracted++
                 processed++
