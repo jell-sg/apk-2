@@ -119,6 +119,17 @@ class MainActivity : Activity() {
     private var patchProgressPercent: TextView? = null
     private var patchProgressStatus: TextView? = null
     private var patchProgressDetail: TextView? = null
+    // A persistent Dynamic Island-style activity pill. It is a normal in-app overlay,
+    // not an Android status-bar replacement or a privileged system overlay.
+    private var dynamicIslandContainer: LinearLayout? = null
+    private var dynamicIslandIcon: TextView? = null
+    private var dynamicIslandTitle: TextView? = null
+    private var dynamicIslandDetail: TextView? = null
+    private var dynamicIslandProgress: ProgressBar? = null
+    private var dynamicIslandHideRunnable: Runnable? = null
+    private var dynamicIslandSizeAnimator: ValueAnimator? = null
+    private var dynamicIslandExpandedWidthPx = 0
+    private var dynamicIslandToken = 0
     @Volatile private var activePatchConnection: HttpURLConnection? = null
     private var navigationScroll: HorizontalScrollView? = null
     private var catalogVisibleLimit = 24
@@ -318,19 +329,28 @@ class MainActivity : Activity() {
             isError = true
         )
         if (::statusText.isInitialized) {
-            setStatus("Server Shizuku terputus. Aktifkan kembali Shizuku.", false)
-            restoreScannerControls()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                setStatus("Server Shizuku terputus. Aktifkan kembali Shizuku.", false)
+                showDynamicIsland("Shizuku terputus", "Aktifkan server untuk melanjutkan", kind = "error", hideAfterMs = 5_000L)
+                restoreScannerControls()
+            }
         }
     }
 
     private val permissionListener: Shizuku.OnRequestPermissionResultListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
         if (requestCode == permissionRequest) {
             permissionRequestInFlight = false
-            if (grantResult == PackageManager.PERMISSION_GRANTED) bindExtractService()
-            else {
-                pendingScan = false; pendingPreview = false; pendingDownloadScan = false; pendingExtraction = false
-                setStatus("Izin Shizuku belum diberikan. Buka Shizuku → Aplikasi → Ryuza Official Script → Izinkan.", false)
-                restoreScannerControls()
+            if (grantResult == PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread { if (!isFinishing && !isDestroyed) bindExtractService() }
+            } else {
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    pendingScan = false; pendingPreview = false; pendingDownloadScan = false; pendingExtraction = false
+                    setStatus("Izin Shizuku belum diberikan. Buka Shizuku → Aplikasi → Ryuza Official Script → Izinkan.", false)
+                    showDynamicIsland("Izin Shizuku diperlukan", "Izinkan Ryuza di aplikasi Shizuku", kind = "error", hideAfterMs = 5_000L)
+                    restoreScannerControls()
+                }
             }
         }
     }
@@ -360,6 +380,7 @@ class MainActivity : Activity() {
             )
             runOnUiThread {
                 setStatus("Shizuku aktif • memeriksa respons layanan extractor…", true)
+                showDynamicIsland("Memeriksa extractor", "Menghubungi layanan Shizuku", kind = "shizuku")
                 verifyExtractorHealth(remote)
             }
         }
@@ -446,31 +467,52 @@ class MainActivity : Activity() {
         window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         window.setDimAmount(dimAmount)
-        window.attributes = window.attributes.apply { this.gravity = gravity }
+        window.attributes = window.attributes.apply {
+            this.gravity = gravity
+            this.dimAmount = dimAmount
+            this.windowAnimations = android.R.style.Animation_Dialog
+        }
         val availableWidth = (resources.displayMetrics.widthPixels - dp(32)).coerceAtLeast(dp(270))
         window.setLayout(minOf(dp(widthDp), availableWidth), heightPx)
         applyImmersiveToWindow(window)
+
+        // Give every custom modal the same iOS-inspired graphite glass surface,
+        // regardless of which workflow created it (preview, download, install, result, or help).
+        panel?.apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(29, 29, 32), Color.rgb(17, 18, 21))).apply {
+                cornerRadius = dp(28).toFloat()
+                setStroke(dp(1), Color.rgb(62, 64, 70))
+            }
+            elevation = dp(22).toFloat()
+        }
 
         if (dialog is AlertDialog) {
             intArrayOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL)
                 .forEachIndexed { index, buttonType ->
                     dialog.getButton(buttonType)?.apply {
                         isAllCaps = false
-                        textSize = 11f
+                        textSize = 12f
                         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                        setTextColor(if (index == 0) Color.rgb(246, 252, 255) else Color.rgb(190, 210, 229))
+                        setTextColor(if (index == 0) Color.WHITE else Color.rgb(206, 218, 234))
                         background = if (index == 0) GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                            intArrayOf(Color.rgb(38, 180, 203), Color.rgb(61, 120, 224))).apply { cornerRadius = dp(14).toFloat() }
-                        else rounded(Color.rgb(27, 43, 61), 14).apply { setStroke(dp(1), Color.rgb(53, 76, 98)) }
-                        minHeight = dp(43)
+                            intArrayOf(Color.rgb(0, 122, 255), Color.rgb(45, 151, 255))).apply { cornerRadius = dp(18).toFloat() }
+                        else rounded(Color.rgb(29, 38, 53), 18).apply { setStroke(dp(1), Color.rgb(65, 79, 100)) }
+                        minHeight = dp(46)
                     }
                 }
             val alertTitleId = window.context.resources.getIdentifier("alertTitle", "id", "android")
             if (alertTitleId != 0) {
                 window.decorView.findViewById<TextView>(alertTitleId)?.apply {
-                    setTextColor(Color.rgb(245, 250, 255))
+                    setTextColor(Color.rgb(248, 250, 255))
+                    textSize = 17f
                     typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 }
+            }
+            window.decorView.findViewById<TextView>(android.R.id.message)?.apply {
+                setTextColor(Color.rgb(190, 202, 220))
+                textSize = 13f
+                setLineSpacing(dp(3).toFloat(), 1.02f)
             }
         }
 
@@ -533,6 +575,11 @@ class MainActivity : Activity() {
         mainHandler.removeCallbacks(announcementPoll)
         stopProgressIllustrationAnimation()
         mainHandler.removeCallbacks(homeGreetingUpdater)
+        dynamicIslandHideRunnable?.let { mainHandler.removeCallbacks(it) }
+        dynamicIslandHideRunnable = null
+        dynamicIslandSizeAnimator?.cancel()
+        dynamicIslandSizeAnimator = null
+        dynamicIslandContainer?.animate()?.cancel()
         if (licenseVerified) queuePresenceUpdate(false)
         mainHandler.removeCallbacksAndMessages(null)
         try { catalogImageExecutor.shutdownNow() } catch (_: Exception) { }
@@ -1514,6 +1561,208 @@ class MainActivity : Activity() {
         mainHandler.postDelayed({ if (!isFinishing && licenseVerified) checkShizuku() }, 450L)
     }
 
+    /** Build a compact iPhone-inspired activity pill anchored to the top of the app. */
+    private fun createDynamicIsland(): LinearLayout {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(8), dp(14), dp(7))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(2, 4, 9))
+                cornerRadius = dp(32).toFloat()
+                setStroke(dp(1), Color.rgb(49, 63, 84))
+            }
+            elevation = dp(18).toFloat()
+            visibility = View.GONE
+            alpha = 0f
+            scaleX = 0.88f
+            scaleY = 0.88f
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            contentDescription = "Status aktivitas Ryuza"
+            clipChildren = false
+            clipToPadding = false
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val icon = label("•", 18f, Color.rgb(91, 202, 255), true).apply {
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            setBackground(rounded(Color.rgb(19, 34, 52), 18).apply {
+                setStroke(dp(1), Color.rgb(35, 66, 91))
+            })
+            layoutParams = LinearLayout.LayoutParams(dp(30), dp(30)).apply { rightMargin = dp(10) }
+        }
+        val textColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val title = label("Ryuza siap", 10.5f, Color.WHITE, true).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        val detail = label("Menunggu aktivitas", 8.5f, Color.rgb(163, 176, 197), false).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        textColumn.addView(title)
+        textColumn.addView(detail, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
+        row.addView(icon)
+        row.addView(textColumn, LinearLayout.LayoutParams(0, -2, 1f))
+        panel.addView(row)
+
+        val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 0
+            isIndeterminate = false
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(76, 177, 255))
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(39, 48, 64))
+            visibility = View.GONE
+        }
+        panel.addView(progress, LinearLayout.LayoutParams(-1, dp(2)).apply {
+            topMargin = dp(7)
+            leftMargin = dp(1)
+            rightMargin = dp(1)
+        })
+        dynamicIslandContainer = panel
+        dynamicIslandIcon = icon
+        dynamicIslandTitle = title
+        dynamicIslandDetail = detail
+        dynamicIslandProgress = progress
+        return panel
+    }
+
+    /** Smoothly expand/collapse the island while keeping the content text readable. */
+    private fun animateDynamicIslandSize(expanded: Boolean) {
+        val panel = dynamicIslandContainer ?: return
+        val params = panel.layoutParams ?: return
+        val targetWidth = if (expanded) dynamicIslandExpandedWidthPx.coerceAtLeast(dp(210)) else dp(188)
+        val targetHeight = if (expanded) dp(62) else dp(42)
+        if (params.width == targetWidth && params.height == targetHeight) return
+        dynamicIslandSizeAnimator?.cancel()
+        val startWidth = params.width.takeIf { it > 0 } ?: targetWidth
+        val startHeight = params.height.takeIf { it > 0 } ?: targetHeight
+        val startLeft = panel.paddingLeft
+        val startTop = panel.paddingTop
+        val startRight = panel.paddingRight
+        val startBottom = panel.paddingBottom
+        val endPadding = if (expanded) dp(14) else dp(10)
+        val endVerticalPadding = if (expanded) dp(8) else dp(6)
+        dynamicIslandSizeAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 235L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { animator ->
+                val fraction = animator.animatedValue as Float
+                val current = panel.layoutParams
+                current.width = (startWidth + (targetWidth - startWidth) * fraction).toInt()
+                current.height = (startHeight + (targetHeight - startHeight) * fraction).toInt()
+                panel.layoutParams = current
+                panel.setPadding(
+                    (startLeft + (endPadding - startLeft) * fraction).toInt(),
+                    (startTop + (endVerticalPadding - startTop) * fraction).toInt(),
+                    (startRight + (endPadding - startRight) * fraction).toInt(),
+                    (startBottom + (endVerticalPadding - startBottom) * fraction).toInt()
+                )
+            }
+            start()
+        }
+    }
+
+    /** Update the in-app Dynamic Island. All progress values come from real work callbacks. */
+    private fun showDynamicIsland(
+        title: String,
+        detail: String = "",
+        percent: Int? = null,
+        kind: String = "working",
+        hideAfterMs: Long = 0L
+    ) {
+        val action = Runnable {
+            if (isFinishing || isDestroyed) return@Runnable
+            val panel = dynamicIslandContainer ?: return@Runnable
+            dynamicIslandHideRunnable?.let { mainHandler.removeCallbacks(it) }
+            dynamicIslandHideRunnable = null
+            dynamicIslandToken++
+            val iconText = when (kind) {
+                "download" -> "↓"
+                "scan" -> "⌕"
+                "shizuku" -> "⚡"
+                "recovery" -> "↻"
+                "success" -> "✓"
+                "error" -> "!"
+                "idle" -> "R"
+                else -> "◉"
+            }
+            val iconColor = when (kind) {
+                "success" -> Color.rgb(80, 224, 163)
+                "error" -> Color.rgb(255, 111, 126)
+                "recovery" -> Color.rgb(255, 199, 94)
+                "shizuku" -> Color.rgb(116, 190, 255)
+                "idle" -> Color.rgb(145, 164, 190)
+                else -> Color.rgb(91, 202, 255)
+            }
+            dynamicIslandIcon?.text = iconText
+            dynamicIslandIcon?.setTextColor(iconColor)
+            dynamicIslandTitle?.text = title
+            dynamicIslandDetail?.text = detail
+            val progress = dynamicIslandProgress
+            if (percent != null) {
+                progress?.visibility = View.VISIBLE
+                progress?.isIndeterminate = false
+                progress?.setProgress(percent.coerceIn(0, 100), true)
+            } else if (kind in setOf("working", "download", "scan", "shizuku", "recovery")) {
+                progress?.visibility = View.VISIBLE
+                progress?.isIndeterminate = true
+            } else {
+                progress?.visibility = View.GONE
+                progress?.isIndeterminate = false
+            }
+            if (panel.visibility != View.VISIBLE) {
+                panel.visibility = View.VISIBLE
+                panel.animate().cancel()
+                panel.alpha = 0f
+                panel.scaleX = 0.88f
+                panel.scaleY = 0.88f
+                panel.translationY = -dp(8).toFloat()
+                panel.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+                    .setDuration(260L).setInterpolator(DecelerateInterpolator()).start()
+            } else {
+                animateDynamicIslandSize(expanded = kind != "idle")
+                if (panel.scaleX < 0.90f || panel.scaleY < 0.90f) {
+                    panel.animate().cancel()
+                    panel.animate().scaleX(1f).scaleY(1f).translationY(0f)
+                        .setDuration(240L).setInterpolator(DecelerateInterpolator()).start()
+                }
+            }
+            if (hideAfterMs > 0L) hideDynamicIsland(hideAfterMs)
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) action.run() else mainHandler.post(action)
+    }
+
+    private fun hideDynamicIsland(delayMs: Long = 0L) {
+        val panel = dynamicIslandContainer ?: return
+        dynamicIslandHideRunnable?.let { mainHandler.removeCallbacks(it) }
+        val token = ++dynamicIslandToken
+        val task = Runnable {
+            if (token != dynamicIslandToken || dynamicIslandContainer !== panel || panel.visibility != View.VISIBLE) return@Runnable
+            dynamicIslandTitle?.text = "RYUZA OFFICIAL"
+            dynamicIslandDetail?.text = "READY"
+            dynamicIslandIcon?.text = "R"
+            dynamicIslandIcon?.setTextColor(Color.rgb(145, 164, 190))
+            dynamicIslandProgress?.apply {
+                isIndeterminate = false
+                progress = 0
+                visibility = View.GONE
+            }
+            panel.animate().cancel()
+            panel.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+                .setDuration(160L).setInterpolator(DecelerateInterpolator()).start()
+            animateDynamicIslandSize(expanded = false)
+        }
+        dynamicIslandHideRunnable = task
+        if (delayMs > 0L) mainHandler.postDelayed(task, delayMs) else task.run()
+    }
+
     private fun buildUi() {
         // Rebuild the main application UI.
         stopHomeLogoAnimations()
@@ -1529,13 +1778,22 @@ class MainActivity : Activity() {
         window.navigationBarColor = Color.rgb(7, 12, 22)
         applyImmersiveMode()
 
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        val root = FrameLayout(this).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 intArrayOf(Color.rgb(7, 12, 22), Color.rgb(12, 15, 34)))
+            clipChildren = false
+            clipToPadding = false
         }
-        pageHost = FrameLayout(this).apply { setBackgroundColor(Color.rgb(7, 12, 22)) }
-        root.addView(pageHost, LinearLayout.LayoutParams(-1, 0, 1f))
+        val appColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = ColorDrawable(Color.TRANSPARENT)
+        }
+        pageHost = FrameLayout(this).apply {
+            setBackgroundColor(Color.rgb(7, 12, 22))
+            setPadding(0, dp(70), 0, 0)
+            clipToPadding = false
+        }
+        appColumn.addView(pageHost, LinearLayout.LayoutParams(-1, 0, 1f))
 
         val pages = listOf(
             createHomePage(),
@@ -1552,8 +1810,20 @@ class MainActivity : Activity() {
             pageHost.addView(page, FrameLayout.LayoutParams(-1, -1))
             pageViews.add(page)
         }
-        root.addView(createBottomNavigation(), LinearLayout.LayoutParams(-1, -2))
+        appColumn.addView(createBottomNavigation(), LinearLayout.LayoutParams(-1, -2))
+        root.addView(appColumn, FrameLayout.LayoutParams(-1, -1))
+        dynamicIslandContainer = null
+        dynamicIslandIcon = null
+        dynamicIslandTitle = null
+        dynamicIslandDetail = null
+        dynamicIslandProgress = null
+        val islandWidth = minOf(dp(338), (resources.displayMetrics.widthPixels - dp(36)).coerceAtLeast(dp(210)))
+        dynamicIslandExpandedWidthPx = islandWidth
+        root.addView(createDynamicIsland(), FrameLayout.LayoutParams(dp(188), dp(42), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            topMargin = dp(8)
+        })
         setContentView(root)
+        showDynamicIsland("RYUZA OFFICIAL", "READY", kind = "idle")
         updateHomeStats()
         updateNavigationSelection()
         startHomeLogoAnimations()
@@ -2414,6 +2684,7 @@ class MainActivity : Activity() {
         if (downloadScanInProgress) return
         downloadScanInProgress = true
         pendingDownloadScan = false
+        showDynamicIsland("Memindai folder Download", "Mencari arsip ZIP dan subfolder", kind = "scan")
         downloadScanStatusText?.text = "Memindai ZIP di /storage/emulated/0/Download dan subfolder…"
         downloadAccessButton?.visibility = View.VISIBLE
         downloadAccessButton?.text = "SCAN ULANG DOWNLOAD"
@@ -2453,6 +2724,7 @@ class MainActivity : Activity() {
                         recoverExtractorService("Layanan extractor berhenti merespons saat memindai Download.", true)
                     }
                     downloadScanStatusText?.text = "Pemindaian Download gagal. Periksa status Shizuku."
+                    showDynamicIsland("Scan Download gagal", scanError.orEmpty().take(76), kind = "error", hideAfterMs = 5_000L)
                     list.addView(label(scanError!!, 10f, Color.rgb(255, 153, 153), false).apply { setPadding(0, dp(5), 0, dp(5)) })
                     list.addView(catalogMiniButton("HUBUNGKAN ULANG SHIZUKU", false) { checkShizuku() }, params(top = 6))
                     showAnimatedResultPopup(false, "SCAN DOWNLOAD GAGAL", "Ryuza tidak dapat membaca daftar ZIP di folder Download.", scanError.orEmpty())
@@ -2460,6 +2732,7 @@ class MainActivity : Activity() {
                     return@runOnUiThread
                 }
                 downloadScanStatusText?.text = "${found.size} file ZIP ditemukan • $downloadDirectoryPath • hingga 5 tingkat subfolder"
+                showDynamicIsland("Scan Download selesai", "${found.size} file ZIP ditemukan", 100, "success", hideAfterMs = 2_800L)
                 if (found.isEmpty()) {
                     list.addView(label("Belum ada file ZIP. Simpan file di Download lalu pindai ulang.", 10f, Color.rgb(153, 166, 196), false).apply { setPadding(0, dp(6), 0, dp(4)) })
                     showAnimatedResultPopup(false, "ZIP TIDAK DITEMUKAN", "Pemindaian folder Download selesai, tetapi belum ada file ZIP yang ditemukan.", downloadDirectoryPath)
@@ -2998,6 +3271,7 @@ class MainActivity : Activity() {
             return
         }
         patchDownloadInProgress = true
+        showDynamicIsland("Mengunduh patch", "Fix Ikon Hero & Skill", 0, "download")
         showPatchDownloadProgressPopup()
         patchDownloadExecutor.execute {
             var connection: HttpURLConnection? = null
@@ -3015,7 +3289,7 @@ class MainActivity : Activity() {
                     connectTimeout = 25_000
                     readTimeout = 90_000
                     requestMethod = "GET"
-                    setRequestProperty("User-Agent", "RyuzaOfficialScript-Android/2.5.8")
+                    setRequestProperty("User-Agent", "RyuzaOfficialScript-Android/2.5.9")
                     setRequestProperty("Accept", "application/octet-stream")
                     setRequestProperty("Accept-Encoding", "identity")
                 }
@@ -3172,6 +3446,12 @@ class MainActivity : Activity() {
             patchProgressPercent?.text = if (total > 0L) "$percent%" else "…"
             patchProgressStatus?.text = if (total > 0L) "Sedang mengunduh file patch…" else "Mengunduh data dari server…"
             patchProgressDetail?.text = if (total > 0L) "${formatBytes(downloaded)} / ${formatBytes(total)}" else "${formatBytes(downloaded)} diterima"
+            showDynamicIsland(
+                "Mengunduh patch",
+                if (total > 0L) "${formatBytes(downloaded)} / ${formatBytes(total)}" else "${formatBytes(downloaded)} diterima",
+                if (total > 0L) percent else null,
+                "download"
+            )
         }
     }
 
@@ -3181,6 +3461,7 @@ class MainActivity : Activity() {
         patchProgressPercent?.text = "100%"
         patchProgressStatus?.text = "Unduhan selesai • memeriksa file ZIP…"
         patchProgressDetail?.text = "${file.name} • ${formatBytes(file.length())}"
+        showDynamicIsland("Unduhan selesai", "Memvalidasi file ZIP", 100, "success")
         mainHandler.postDelayed({
             patchProgressDialog?.dismiss()
             clearPatchProgressReferences()
@@ -3194,6 +3475,7 @@ class MainActivity : Activity() {
         patchProgressPercent?.text = "!"
         patchProgressStatus?.text = "Unduhan tidak berhasil"
         patchProgressDetail?.text = message.take(180)
+        showDynamicIsland("Unduhan gagal", message.take(76), kind = "error", hideAfterMs = 6_000L)
         mainHandler.postDelayed({
             patchProgressDialog?.dismiss()
             clearPatchProgressReferences()
@@ -3217,6 +3499,7 @@ class MainActivity : Activity() {
             return
         }
         scannerDownloadZipPath = null
+        showDynamicIsland("Menyiapkan pemasangan", "Membuka scanner ZIP otomatis", 100, "success")
         zipUri = Uri.fromFile(file)
         zipName = file.name
         zipNameText.text = zipName
@@ -3590,6 +3873,7 @@ class MainActivity : Activity() {
         }
         scanButton.isEnabled = false
         extractButton.isEnabled = false
+        showDynamicIsland("Memeriksa file ZIP", File(zipName).name.take(58), kind = "scan")
         setStatus("Memindai folder dan memvalidasi ZIP…", true)
         validatorText.text = "Sedang memeriksa struktur arsip, folder, dan file ZIP…"
         Thread {
@@ -3602,6 +3886,7 @@ class MainActivity : Activity() {
                     scanButton.isEnabled = true
                     setStatus("Scan selesai • ${result.optInt("totalFiles")} file asset ditemukan", true)
                     if (!pendingDownloadInstallAfterScan) {
+                        showDynamicIsland("ZIP berhasil diperiksa", "${result.optInt("totalFiles")} file asset ditemukan", kind = "success", hideAfterMs = 2_600L)
                         val assetCount = result.optInt("totalFiles")
                         if (assetCount > 0) {
                             showAnimatedResultPopup(true, "ZIP BERHASIL DIBACA", "Validasi selesai. Ditemukan $assetCount file asset yang didukung.", "${result.optInt("entries")} item arsip diperiksa.")
@@ -3631,6 +3916,7 @@ class MainActivity : Activity() {
                     folderSummary.text = "Tidak ada folder yang bisa dipilih."
                     folderContainer.removeAllViews(); extractButton.isEnabled = false
                     addError("Validasi ZIP", message)
+                    showDynamicIsland("Validasi ZIP gagal", message.take(76), kind = "error", hideAfterMs = 5_000L)
                     if (isLikelyZipReadError(message)) showZipRepairInstructions(message)
                     else showAnimatedResultPopup(false, "VALIDASI ZIP GAGAL", "Ryuza tidak dapat menyelesaikan pemeriksaan arsip.", message)
                     scanButton.isEnabled = true
@@ -3697,6 +3983,7 @@ class MainActivity : Activity() {
         scanButton.isEnabled = false
         setFolderChecksEnabled(false)
         setStatus("Memeriksa file bentrok dan ruang penyimpanan…", true)
+        showDynamicIsland("Menyiapkan pemasangan", "Memeriksa konflik file dan ruang penyimpanan", kind = "working")
         storageStatusText.text = "Storage Checker sedang menghitung kebutuhan ruang…"
         val selectedJson = JSONArray().apply { selectedFolders.forEach { put(it) } }.toString()
         Thread {
@@ -3718,9 +4005,11 @@ class MainActivity : Activity() {
                     val conflicts = result.optInt("conflicts")
                     if (autoInstallFromDownload && conflicts == 0) {
                         autoInstallFromDownload = false
+                        showDynamicIsland("Pemeriksaan selesai", "Menyiapkan proses pemasangan", 100, "success")
                         checkSpaceAndExtract(result, overwriteExisting = false)
                     } else {
                         autoInstallFromDownload = false
+                        showDynamicIsland("Preview siap", "$files file siap diperiksa sebelum dipasang", 100, "success", hideAfterMs = 2_400L)
                         showPreviewConfirmation(result)
                     }
                     runPendingShizukuActions()
@@ -3735,6 +4024,7 @@ class MainActivity : Activity() {
                     setFolderChecksEnabled(true)
                     extractButton.isEnabled = selectedFolders.isNotEmpty() && !isExtracting
                     storageStatusText.text = "Storage Checker gagal: $message"
+                    showDynamicIsland("Persiapan gagal", message.take(76), kind = "error", hideAfterMs = 5_000L)
                     setStatus("Preview ekstraksi gagal", false)
                     if (isExtractorTransportFailure(e)) recoverExtractorService("Layanan extractor berhenti merespons saat menyiapkan preview.", true)
                     addError("Preview / Storage Checker", message)
@@ -4141,6 +4431,13 @@ class MainActivity : Activity() {
             else if (isLikelyZipReadError(detail)) R.drawable.anim_error_word else R.drawable.anim_failed_word
         val activeProgressFrames = progressIllustrationFrames()
         val previousIllustration = activeProgressFrames.getOrElse(progressIllustrationFrameIndex) { activeProgressFrames.first() }
+        showDynamicIsland(
+            if (success) "Pemasangan berhasil" else "Pemasangan gagal",
+            detail.take(76),
+            if (success) 100 else null,
+            if (success) "success" else "error",
+            hideAfterMs = if (success) 4_500L else 6_000L
+        )
         if (success) {
             progressPopupBar?.setProgress(100, true)
             progressPopupPercent?.text = "100%"
@@ -4204,6 +4501,7 @@ class MainActivity : Activity() {
         progressBar.progress = 0
         progressText.text = "Menyiapkan ekstraksi…"
         showExtractionProgressPopup()
+        showDynamicIsland("Memasang script", File(zipName).name.take(58), 0, "working")
         setStatus(if (overwriteExisting) "Mengekstrak dan mengganti file yang sama…" else "Mengekstrak dan melewati file yang sudah ada…", true)
         tapFeedback(extractButton)
         val selectedJson = JSONArray().apply { selectedFolders.forEach { put(it) } }.toString()
@@ -4235,6 +4533,12 @@ class MainActivity : Activity() {
                             val byteDetail = if (totalBytes > 0L) "${formatBytes(bytesProcessed)} / ${formatBytes(totalBytes)}" else formatBytes(bytesProcessed)
                             progressText.text = "$percent%  •  $currentFile / $totalFiles file  •  $byteDetail diproses"
                             updateExtractionProgressPopup(percent, currentFile, totalFiles, bytesProcessed, totalBytes)
+                            showDynamicIsland(
+                                "Memasang script",
+                                "$currentFile/$totalFiles file • ${formatBytes(bytesProcessed)}",
+                                percent,
+                                "working"
+                            )
                         }
                     }
                 }
@@ -4418,6 +4722,7 @@ class MainActivity : Activity() {
                             message = "Shizuku dan layanan extractor merespons."
                         )
                         setStatus("Shizuku aktif • layanan extractor siap", true)
+                        showDynamicIsland("Extractor siap", "Shizuku terhubung dan merespons", kind = "success", hideAfterMs = 2_500L)
                         restoreScannerControls()
                         runPendingShizukuActions()
                     } else {
@@ -4450,6 +4755,7 @@ class MainActivity : Activity() {
         isBinding = false
         permissionRequestInFlight = false
         setStatus("$reason Mengatur ulang layanan…", false)
+        showDynamicIsland("Memulihkan extractor", reason.take(70), kind = "recovery")
         restoreScannerControls()
 
         val shizukuReadyForRetry = try {
@@ -4471,6 +4777,7 @@ class MainActivity : Activity() {
 
         if (canRetry) {
             setStatus("Layanan extractor bermasalah • mencoba ulang ($attempt/3)…", true)
+            showDynamicIsland("Mencoba ulang extractor", "Percobaan $attempt dari 3", kind = "recovery")
             mainHandler.postDelayed({
                 extractorReconnectScheduled = false
                 if (!isFinishing && !isDestroyed && Shizuku.pingBinder()) bindExtractService()
@@ -4544,7 +4851,7 @@ class MainActivity : Activity() {
                 dialog.dismiss()
             }
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
-                AlertDialog.Builder(this)
+                val guideDialog = AlertDialog.Builder(this)
                     .setTitle("Cara mengaktifkan Shizuku")
                     .setMessage(
                         "• Instal dan buka Shizuku.\n" +
@@ -4560,7 +4867,8 @@ class MainActivity : Activity() {
                             if (launch != null) startActivity(launch) else openExternalUrl("https://github.com/RikkaApps/Shizuku/releases/latest")
                         } catch (_: Exception) { openExternalUrl("https://github.com/RikkaApps/Shizuku/releases/latest") }
                     }
-                    .show()
+                    .create()
+                presentPremiumDialog(guideDialog, widthDp = 360, dimAmount = 0.78f)
             }
         }
         dialog.setOnDismissListener { if (shizukuSetupDialog === dialog) shizukuSetupDialog = null }
@@ -4583,6 +4891,7 @@ class MainActivity : Activity() {
                 extractorHealthTimeout = null
                 mainHandler.removeCallbacks(bindTimeout)
                 setStatus("Shizuku belum aktif. Buka Shizuku dan mulai server untuk memberi izin ke Ryuza.", false)
+                showDynamicIsland("Shizuku belum aktif", "Buka Shizuku dan mulai server", kind = "error", hideAfterMs = 5_000L)
                 restoreScannerControls()
                 if (activityInForeground) showShizukuSetupDialog()
                 return
@@ -4606,6 +4915,7 @@ class MainActivity : Activity() {
                 permissionRequestInFlight = true
                 lastShizukuPermissionRequestAt = now
                 setStatus("Shizuku aktif • meminta izin untuk Ryuza Official Script…", true)
+                showDynamicIsland("Meminta izin Shizuku", "Pilih Izinkan untuk Ryuza Official Script", kind = "shizuku")
                 Shizuku.requestPermission(permissionRequest)
             }
         } catch (e: Exception) {
@@ -4631,6 +4941,7 @@ class MainActivity : Activity() {
                 message = "Memulai layanan extractor Shizuku."
             )
             setStatus("Shizuku aktif • memulai layanan extractor baru…", true)
+            showDynamicIsland("Menghubungkan extractor", "Membuat layanan Shizuku", kind = "shizuku")
             mainHandler.removeCallbacks(bindTimeout)
             Shizuku.bindUserService(serviceArgs, serviceConnection)
             Log.d("RyuzaShizuku", "Requested extractor UserService v28; bind timeout is 30 seconds.")
@@ -4721,6 +5032,13 @@ class MainActivity : Activity() {
     /** Animated, reusable result dialog for completed or failed workflows. */
     private fun showAnimatedResultPopup(success: Boolean, title: String, message: String, detail: String = "") {
         if (isFinishing || isDestroyed) return
+        showDynamicIsland(
+            if (success) "Proses selesai" else "Perlu perhatian",
+            title.take(72),
+            if (success) 100 else null,
+            if (success) "success" else "error",
+            hideAfterMs = if (success) 3_200L else 5_000L
+        )
         resultPopupDialog?.dismiss()
 
         val dialog = Dialog(this)
