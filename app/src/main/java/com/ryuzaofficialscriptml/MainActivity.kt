@@ -157,6 +157,7 @@ class MainActivity : Activity() {
     private var navigationScroll: HorizontalScrollView? = null
     private var backupListContainer: LinearLayout? = null
     private var backupSummaryText: TextView? = null
+    private var backupGuideDialog: Dialog? = null
     private val backupExecutor = Executors.newFixedThreadPool(2)
     @Volatile private var backupOperationInProgress = false
     @Volatile private var backupListGeneration = 0
@@ -4342,7 +4343,7 @@ class MainActivity : Activity() {
         val infoCard = card()
         infoCard.addView(sectionTitle("CATATAN PENYIMPANAN"))
         infoCard.addView(label(
-            "Backup berada di penyimpanan privat aplikasi (files/RyuzaBackups). Backup akan terhapus jika aplikasi di-uninstall atau data aplikasi dibersihkan. Pulihkan hanya backup yang dibuat oleh Ryuza dan sudah berstatus terverifikasi.",
+            "Backup berada di satu folder privat aplikasi (files/RyuzaBackups). Nama arsip dimulai dengan Backup_. Pulihkan hanya arsip yang dibuat Ryuza dan berstatus terverifikasi. Ekspor salinan penting sebelum menghapus data atau mencopot aplikasi.",
             9.5f, Color.rgb(157, 176, 201), false
         ).apply { setPadding(0, dp(8), 0, 0); setLineSpacing(dp(2).toFloat(), 1f) })
         content.addView(infoCard, params(top = 12))
@@ -4351,6 +4352,72 @@ class MainActivity : Activity() {
     }
 
     private fun backupDirectory(): File = File(filesDir, "RyuzaBackups")
+
+    /** Show the user's requested MLBB resource-repair guide the first time Backup is opened. */
+    private fun showBackupPreparationGuide() {
+        if (prefs.getBoolean("backup_guide_dont_show", false)) return
+        if (backupGuideDialog?.isShowing == true || isFinishing || isDestroyed) return
+
+        val guide = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+        }
+        guide.addView(label(
+            "Sebelum menggunakan Backup, hapus atau pulihkan semua script MLBB yang sedang terpasang melalui fitur Perbaikan Resource di dalam game. Ini membantu membuat cadangan dari asset game yang bersih.",
+            12f, Color.WHITE, false
+        ).apply { setLineSpacing(dp(3).toFloat(), 1f); setPadding(0, 0, 0, dp(12)) })
+
+        val steps = listOf(
+            "1. Buka Mobile Legends dan masuk ke Pengaturan.",
+            "2. Buka Management Konten / Manajemen Resource.",
+            "3. Pilih Perbaikan (Repair), lalu tekan Mulai.",
+            "4. Tunggu proses perbaikan sampai selesai sepenuhnya.",
+            "5. Kembali ke Ryuza dan pasang script, misalnya YSS Collector. Backup_YSS_Collector.zip akan dibuat otomatis jika ada asset lama yang akan ditimpa."
+        )
+        steps.forEach { step ->
+            guide.addView(label(step, 11f, Color.rgb(202, 218, 239), true).apply {
+                setPadding(0, dp(4), 0, dp(4))
+                setLineSpacing(dp(2).toFloat(), 1f)
+            })
+        }
+        val note = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(11), dp(10), dp(11), dp(10))
+            background = rounded(Color.rgb(18, 54, 72), 13)
+        }
+        note.addView(TextView(this).apply {
+            text = "ⓘ"
+            textSize = 18f
+            setTextColor(Color.rgb(130, 218, 245))
+        }, LinearLayout.LayoutParams(dp(28), -2))
+        note.addView(label(
+            "Sebelum file script menimpa asset, Ryuza akan menyimpan file lama yang cocok sebagai Backup_NamaScript.zip. Contoh: Backup_YSS_Collector.zip.",
+            9.5f, Color.rgb(194, 220, 238), false
+        ), LinearLayout.LayoutParams(0, -2, 1f))
+        guide.addView(note, params(top = 10))
+
+        val dontShowAgain = CheckBox(this).apply {
+            text = "Jangan tampilkan panduan ini lagi"
+            textSize = 10.5f
+            setTextColor(Color.rgb(177, 194, 217))
+            buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(102, 196, 224))
+            setPadding(0, dp(6), 0, 0)
+        }
+        guide.addView(dontShowAgain)
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Sebelum menggunakan Backup")
+            .setView(guide)
+            .setNegativeButton("NANTI", null)
+            .setPositiveButton("SAYA MENGERTI") { _, _ ->
+                if (dontShowAgain.isChecked) prefs.edit().putBoolean("backup_guide_dont_show", true).apply()
+            }
+            .create()
+        backupGuideDialog = dialog
+        dialog.setOnDismissListener { if (backupGuideDialog === dialog) backupGuideDialog = null }
+        presentPremiumDialog(dialog, widthDp = 380, dimAmount = 0.80f)
+    }
 
     private fun renderBackupList() {
         val host = backupListContainer ?: return
@@ -4362,6 +4429,16 @@ class MainActivity : Activity() {
         backupExecutor.execute {
             val directory = backupDirectory()
             if (!directory.exists()) directory.mkdirs()
+            // Migrate legacy *_before_install_* and before_restore_* names in-place.
+            // This keeps all archives in the single RyuzaBackups directory and makes every
+            // visible archive start with Backup_.
+            directory.listFiles { file -> file.isFile && file.extension.equals("zip", true) }
+                .orEmpty().filter { !it.name.startsWith("Backup_", ignoreCase = true) }
+                .forEach { legacy ->
+                    try { ensureBackupPrefix(legacy) } catch (error: Exception) {
+                        Log.w("RyuzaBackup", "Unable to normalize backup name ${legacy.name}", error)
+                    }
+                }
             val files = directory.listFiles { file -> file.isFile && file.extension.equals("zip", true) }
                 .orEmpty().sortedByDescending { it.lastModified() }
             val results = files.map { file -> Triple(file, readBackupZipManifest(file, true), file.length()) }
@@ -4438,8 +4515,7 @@ class MainActivity : Activity() {
                 val directory = backupDirectory()
                 if (!directory.exists() && !directory.mkdirs()) throw java.io.IOException("Folder backup aplikasi tidak dapat dibuat.")
                 if (!directory.isDirectory || !directory.canWrite()) throw java.io.IOException("Folder backup tidak dapat ditulis.")
-                val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-                val finalFile = File(directory, "RyuzaFullAssets_$stamp.zip")
+                val finalFile = File(directory, "Backup_FullAssets.zip")
                 val tempFile = File(directory, ".${finalFile.name}.part")
                 temporaryToDelete = tempFile
                 if (tempFile.exists() && !tempFile.delete()) throw java.io.IOException("File sementara backup lama tidak dapat dibersihkan.")
@@ -4510,11 +4586,11 @@ class MainActivity : Activity() {
                 val savedFile = if (duplicate != null) {
                     if (!tempFile.delete()) throw java.io.IOException("Backup identik sudah ada, tetapi file sementara tidak dapat dibersihkan.")
                     temporaryToDelete = null
-                    duplicate
+                    ensureBackupPrefix(duplicate, finalFile.name)
                 } else {
-                    if (!tempFile.renameTo(finalFile)) throw java.io.IOException("Backup valid tetapi gagal disimpan ke folder aplikasi.")
+                    val committedFile = commitBackupArchive(tempFile, finalFile)
                     temporaryToDelete = null
-                    finalFile
+                    committedFile
                 }
                 licensePrefs.edit()
                     .putString("last_script_backup_path", savedFile.absolutePath)
@@ -4587,7 +4663,7 @@ class MainActivity : Activity() {
                 val selected = JSONArray().put("Art").put("Audio").put("UI").put("PACK").toString()
                 // Before restoring, create a safety copy of the current files that will be replaced.
                 val safety = createVerifiedScriptBackup(
-                    service, Uri.fromFile(file), selected, "before_restore_${file.name}"
+                    service, Uri.fromFile(file), selected, "restore_safety_snapshot.zip"
                 ) { current, total, bytes, totalBytes ->
                     val percent = if (totalBytes > 0L) ((bytes * 100L) / totalBytes).toInt().coerceIn(0, 100) else null
                     mainHandler.post { showDynamicIsland("Mengamankan asset saat ini", "$current/$total file", percent, "backup") }
@@ -4848,7 +4924,12 @@ class MainActivity : Activity() {
             mainHandler.removeCallbacks(homeGreetingUpdater)
         }
         if (index == 2) scanDownloadZipFiles()
-        if (index == 7) renderBackupList()
+        if (index == 7) {
+            renderBackupList()
+            mainHandler.postDelayed({
+                if (selectedPage == 7 && !isFinishing && !isDestroyed) showBackupPreparationGuide()
+            }, 220L)
+        }
     }
 
     private fun updateNavigationSelection() {
@@ -5354,6 +5435,68 @@ class MainActivity : Activity() {
         return null
     }
 
+    /** Ensure every visible archive name starts with Backup_, including archives migrated
+     * from earlier builds that used *_before_install_* or before_restore_* names. */
+    private fun ensureBackupPrefix(file: File, preferredName: String? = null): File {
+        if (file.name.startsWith("Backup_", ignoreCase = true)) return file
+        val oldBase = file.name.removeSuffix(".zip")
+            .replace(Regex("(?i)^before_restore_"), "")
+            .removePrefix("Backup_")
+            .replace(Regex("(?i)_before_install_\\d{8}_\\d{6}(?:_\\d+)?$"), "")
+            .ifBlank { "Legacy" }
+        val preferred = preferredName?.takeIf { it.startsWith("Backup_", true) }
+        val preferredTarget = preferred?.let { File(file.parentFile, it) }
+        if (preferredTarget != null && preferredTarget.canonicalFile == file.canonicalFile) return file
+        if (preferredTarget != null && preferredTarget.exists()) {
+            val sourceManifest = readBackupZipManifest(file, verifyContents = true)
+            val targetManifest = readBackupZipManifest(preferredTarget, verifyContents = true)
+            if (sourceManifest != null && sourceManifest == targetManifest) {
+                file.delete()
+                return preferredTarget
+            }
+        }
+        val targetFile = if (preferredTarget != null && !preferredTarget.exists()) {
+            preferredTarget
+        } else {
+            val base = "Backup_${oldBase}.zip"
+            var candidate = File(file.parentFile, base)
+            var suffix = 2
+            while (candidate.exists()) candidate = File(file.parentFile, "Backup_${oldBase}_$suffix.zip").also { suffix++ }
+            candidate
+        }
+        return if (file.renameTo(targetFile)) targetFile else file
+    }
+
+    /** Replace a stable backup slot without leaving timestamped copies. If commit fails,
+     * restore the previous verified archive before reporting an error. */
+    private fun commitBackupArchive(temporaryFile: File, finalFile: File): File {
+        val previousFile = File(finalFile.parentFile, ".${finalFile.name}.previous")
+        if (previousFile.exists()) {
+            if (!finalFile.exists()) {
+                if (!previousFile.renameTo(finalFile)) {
+                    throw java.io.IOException("Pemulihan arsip backup lama yang tertunda gagal.")
+                }
+            } else if (!previousFile.delete()) {
+                throw java.io.IOException("Cadangan lama sementara tidak dapat dibersihkan.")
+            }
+        }
+        var movedPrevious = false
+        if (finalFile.exists()) {
+            if (!finalFile.renameTo(previousFile)) {
+                throw java.io.IOException("Backup lama tidak dapat diganti dengan aman.")
+            }
+            movedPrevious = true
+        }
+        if (!temporaryFile.renameTo(finalFile)) {
+            if (movedPrevious && previousFile.exists()) previousFile.renameTo(finalFile)
+            throw java.io.IOException("Backup valid tetapi gagal disimpan. Arsip lama dipertahankan.")
+        }
+        if (previousFile.exists() && !previousFile.delete()) {
+            Log.w("RyuzaBackup", "Unable to remove replaced archive ${previousFile.name}")
+        }
+        return finalFile
+    }
+
     /**
      * Requests the Shizuku service to archive only existing files matching entries in the
      * selected script ZIP. The resulting ZIP is streamed into app-private files/RyuzaBackups,
@@ -5374,14 +5517,21 @@ class MainActivity : Activity() {
             throw java.io.IOException("Folder backup aplikasi tidak dapat ditulis.")
         }
 
-        val sourceBase = File(sourceName).name.substringBeforeLast('.', File(sourceName).name)
-            .replace(Regex("[^A-Za-z0-9._-]"), "_").take(48).ifBlank { "script" }
-        val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        var backupFile = File(backupDirectory, "${sourceBase}_before_install_${stamp}.zip")
-        var suffix = 1
-        while (backupFile.exists()) {
-            backupFile = File(backupDirectory, "${sourceBase}_before_install_${stamp}_${suffix++}.zip")
-        }
+        val rawSourceBase = File(sourceName).name.substringBeforeLast('.', File(sourceName).name)
+        val isRestoreSafetySnapshot = rawSourceBase.startsWith("before_restore_", ignoreCase = true) ||
+            rawSourceBase.equals("restore_safety_snapshot", ignoreCase = true)
+        val cleanedSourceBase = rawSourceBase
+            .removePrefix("before_restore_")
+            .removePrefix("Backup_")
+            .replace(Regex("(?i)_before_install_\\d{8}_\\d{6}(?:_\\d+)?$"), "")
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .trim('_', '.')
+            .take(48)
+            .ifBlank { "Script" }
+        // One stable archive per script. Restore safety uses one reusable slot, so every
+        // restore does not create another timestamped ZIP.
+        val stableName = if (isRestoreSafetySnapshot) "Backup_Restore_Safety.zip" else "Backup_${cleanedSourceBase}.zip"
+        val backupFile = File(backupDirectory, stableName)
         val temporaryFile = File(backupDirectory, ".${backupFile.name}.part")
         if (temporaryFile.exists() && !temporaryFile.delete()) {
             throw java.io.IOException("File backup sementara lama tidak dapat dibersihkan.")
@@ -5533,23 +5683,33 @@ class MainActivity : Activity() {
                 if (!temporaryFile.delete()) {
                     throw java.io.IOException("Backup identik sudah ada (${duplicateBackup.name}), tetapi file sementara tidak dapat dihapus.")
                 }
+                // If current assets are byte-identical to the archive being restored,
+                // that selected archive itself is already the safety copy. Do not rename it
+                // while startRestoreBackup still needs its original path.
+                val sourceArchivePath = if (source.scheme.equals("file", true)) {
+                    try { File(source.path ?: "").canonicalPath } catch (_: Exception) { null }
+                } else null
+                val duplicateIsRestoreSource = sourceArchivePath != null &&
+                    duplicateBackup.canonicalPath == sourceArchivePath
+                val reusedBackup = if (duplicateIsRestoreSource) duplicateBackup
+                    else ensureBackupPrefix(duplicateBackup, backupFile.name)
                 committed = true
                 licensePrefs.edit()
-                    .putString("last_script_backup_path", duplicateBackup.absolutePath)
-                    .putString("last_script_backup_name", duplicateBackup.name)
+                    .putString("last_script_backup_path", reusedBackup.absolutePath)
+                    .putString("last_script_backup_name", reusedBackup.name)
                     .putLong("last_script_backup_at", System.currentTimeMillis())
                     .apply()
                 Log.i(
                     "RyuzaBackup",
-                    "Reused existing backup ${duplicateBackup.name}; duplicate temp removed. " +
+                    "Reused existing backup ${reusedBackup.name}; duplicate temp removed. " +
                         "Archive sizes: existing=$existingArchiveBytes bytes, temporary duplicate=$temporaryArchiveBytes bytes."
                 )
                 return result
                     .put("stored", true)
                     .put("duplicate", true)
                     .put("reusedExisting", true)
-                    .put("backupName", duplicateBackup.name)
-                    .put("backupPath", duplicateBackup.absolutePath)
+                    .put("backupName", reusedBackup.name)
+                    .put("backupPath", reusedBackup.absolutePath)
                     .put("verifiedEntries", verifiedEntries)
                     .put("verifiedBytes", verifiedBytes)
                     .put("message", "Backup identik sudah tersedia; arsip lama digunakan kembali.")
@@ -5558,19 +5718,17 @@ class MainActivity : Activity() {
             if (usable > 0L && temporaryFile.length() > usable) {
                 throw java.io.IOException("Ruang penyimpanan tidak cukup untuk menyimpan backup.")
             }
-            if (!temporaryFile.renameTo(backupFile)) {
-                throw java.io.IOException("Backup valid tetapi gagal dipindahkan ke folder penyimpanan aplikasi.")
-            }
+            val committedBackupFile = commitBackupArchive(temporaryFile, backupFile)
             committed = true
             licensePrefs.edit()
-                .putString("last_script_backup_path", backupFile.absolutePath)
-                .putString("last_script_backup_name", backupFile.name)
+                .putString("last_script_backup_path", committedBackupFile.absolutePath)
+                .putString("last_script_backup_name", committedBackupFile.name)
                 .putLong("last_script_backup_at", System.currentTimeMillis())
                 .apply()
             return result
                 .put("stored", true)
-                .put("backupName", backupFile.name)
-                .put("backupPath", backupFile.absolutePath)
+                .put("backupName", committedBackupFile.name)
+                .put("backupPath", committedBackupFile.absolutePath)
                 .put("verifiedEntries", verifiedEntries)
                 .put("verifiedBytes", verifiedBytes)
         } finally {

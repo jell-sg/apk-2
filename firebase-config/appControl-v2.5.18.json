@@ -1,0 +1,10 @@
+{
+  "latestVersionCode": 68,
+  "latestVersionName": "2.5.18",
+  "minSupportedVersionCode": 0,
+  "updateUrl": "",
+  "updateSha256": "",
+  "updateMessage": "Backup Center diperbaiki: satu folder, nama Backup_ tetap per script, dan panduan persiapan backup.",
+  "maintenanceEnabled": false,
+  "maintenanceMessage": "Ryuza Official Script sedang dalam pemeliharaan."
+}
