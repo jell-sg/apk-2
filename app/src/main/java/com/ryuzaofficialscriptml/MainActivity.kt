@@ -141,6 +141,14 @@ class MainActivity : Activity() {
     private val downloadDirectoryPath = "/storage/emulated/0/Download"
     private val permissionRequest = 200
     private val notificationRequest = 301
+    private val permissionOnboardingPreference = "permission_onboarding_completed_v1"
+    private var permissionOnboardingActive = false
+    private var permissionOnboardingWantsShizuku = false
+    private var permissionNotificationStatusText: TextView? = null
+    private var permissionShizukuStatusText: TextView? = null
+    private var permissionNotificationButton: Button? = null
+    private var permissionShizukuButton: Button? = null
+    private var permissionWelcomeAnimator: ValueAnimator? = null
     private val destination = "/storage/emulated/0/Android/data/com.mobile.legends/files/dragon2017/assets"
     private val firebaseApiKey = "AIzaSyBI4w2wOR94NQG3uuPbJzRIaomxKJP1ts8"
     private val firebaseDatabaseUrl = "https://skinml-8871f.firebaseio.com"
@@ -300,7 +308,12 @@ class MainActivity : Activity() {
             shizukuSetupDialog?.dismiss()
             shizukuSetupDialog = null
             shizukuSetupPromptShownThisLaunch = false
-            if (licenseVerified && ::statusText.isInitialized) checkShizuku()
+            if (permissionOnboardingActive) {
+                refreshPermissionOnboardingStatus()
+                if (permissionOnboardingWantsShizuku && activityInForeground) requestShizukuPermissionFromOnboarding()
+            } else if (licenseVerified && ::statusText.isInitialized) {
+                checkShizuku()
+            }
         }
     }
     private val binderDeadListener: Shizuku.OnBinderDeadListener = Shizuku.OnBinderDeadListener {
@@ -334,13 +347,25 @@ class MainActivity : Activity() {
         if (requestCode == permissionRequest) {
             permissionRequestInFlight = false
             if (grantResult == PackageManager.PERMISSION_GRANTED) {
-                runOnUiThread { if (!isFinishing && !isDestroyed) bindExtractService() }
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        if (permissionOnboardingActive) {
+                            permissionOnboardingWantsShizuku = false
+                            refreshPermissionOnboardingStatus()
+                        }
+                        bindExtractService()
+                    }
+                }
             } else {
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     pendingScan = false; pendingPreview = false; pendingDownloadScan = false; pendingExtraction = false
                     setStatus("Izin Shizuku belum diberikan. Buka Shizuku → Aplikasi → Ryuza Official Script → Izinkan.", false)
                     showDynamicIsland("Izin Shizuku diperlukan", "Izinkan Ryuza di aplikasi Shizuku", kind = "error", hideAfterMs = 5_000L)
+                    if (permissionOnboardingActive) {
+                        permissionOnboardingWantsShizuku = false
+                        refreshPermissionOnboardingStatus()
+                    }
                     restoreScannerControls()
                 }
             }
@@ -562,6 +587,9 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         stopHomeLogoAnimations()
+        permissionWelcomeAnimator?.cancel()
+        permissionWelcomeAnimator = null
+        permissionOnboardingActive = false
         mainHandler.removeCallbacks(homeGreetingUpdater)
         mainHandler.removeCallbacks(presenceHeartbeat)
         mainHandler.removeCallbacks(announcementPoll)
@@ -597,14 +625,24 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         activityInForeground = true
+        if (permissionOnboardingActive && permissionWelcomeAnimator?.isPaused == true) {
+            permissionWelcomeAnimator?.resume()
+        }
         applyImmersiveMode()
         if (::pageHost.isInitialized && selectedPage == 0) {
             startHomeLogoAnimations()
             scheduleHomeGreetingUpdate()
         }
+        if (permissionOnboardingActive) {
+            refreshPermissionOnboardingStatus()
+            val onboardingBinderReady = try { Shizuku.pingBinder() } catch (_: Exception) { false }
+            if (permissionOnboardingWantsShizuku && onboardingBinderReady) {
+                requestShizukuPermissionFromOnboarding()
+            }
+        }
         if (licenseVerified) {
             startPresenceHeartbeat()
-            maybeShowVersionNotice()
+            if (!permissionOnboardingActive) maybeShowVersionNotice()
             refreshRemoteAnnouncements()
             refreshCommunityScriptActivity(force = true)
             mainHandler.removeCallbacks(announcementPoll)
@@ -615,11 +653,12 @@ class MainActivity : Activity() {
             SystemClock.elapsedRealtime() - lastLicenseCheckAt > 60_000L) {
             verifySerialKey(savedSerial, automatic = true)
         }
-        if (licenseVerified && ::statusText.isInitialized) checkShizuku()
+        if (licenseVerified && !permissionOnboardingActive && ::statusText.isInitialized) checkShizuku()
     }
 
     override fun onPause() {
         activityInForeground = false
+        if (permissionOnboardingActive) permissionWelcomeAnimator?.pause()
         mainHandler.removeCallbacks(presenceHeartbeat)
         mainHandler.removeCallbacks(announcementPoll)
         if (licenseVerified) queuePresenceUpdate(false)
@@ -901,7 +940,7 @@ class MainActivity : Activity() {
                     setLicenseBusy(false)
                     if (activityInForeground) startPresenceHeartbeat()
                     if (!appWasAlreadyOpen) openLicensedApp()
-                    maybeShowVersionNotice()
+                    if (!permissionOnboardingActive) maybeShowVersionNotice()
                     mainHandler.removeCallbacks(periodicLicenseCheck)
                     mainHandler.postDelayed(periodicLicenseCheck, 60_000L)
                 }
@@ -1535,6 +1574,30 @@ class MainActivity : Activity() {
     private fun openLicensedApp() {
         createNotificationChannel()
         loadCatalogLocalState()
+        if (!licensePrefs.getBoolean(permissionOnboardingPreference, false)) {
+            showPermissionOnboarding()
+            return
+        }
+        enterLicensedHome()
+    }
+
+    /** Opens the main app after the one-time, user-explained permission setup. */
+    private fun enterLicensedHome() {
+        permissionOnboardingActive = false
+        permissionOnboardingWantsShizuku = false
+        permissionWelcomeAnimator?.cancel()
+        dynamicIslandHideRunnable?.let { mainHandler.removeCallbacks(it) }
+        dynamicIslandHideRunnable = null
+        dynamicIslandSizeAnimator?.cancel()
+        dynamicIslandSizeAnimator = null
+        dynamicIslandContainer?.animate()?.cancel()
+        permissionWelcomeAnimator = null
+        permissionNotificationStatusText = null
+        permissionShizukuStatusText = null
+        permissionNotificationButton = null
+        permissionShizukuButton = null
+        createNotificationChannel()
+        loadCatalogLocalState()
         buildUi()
         renderHistory()
         renderErrors()
@@ -1547,6 +1610,303 @@ class MainActivity : Activity() {
         // Build the diagnostic row first, then send an immediate heartbeat so its result is visible.
         if (activityInForeground && licenseVerified) startPresenceHeartbeat()
         mainHandler.postDelayed({ if (!isFinishing && licenseVerified) checkShizuku() }, 450L)
+        mainHandler.postDelayed({ if (!isFinishing && licenseVerified) maybeShowVersionNotice() }, 850L)
+    }
+
+    /**
+     * Spotify/Infinix-inspired permission introduction. It explains each access before
+     * invoking the real Android/Shizuku permission UI; it never requests broad storage
+     * or overlay access that the app does not need.
+     */
+    private fun showPermissionOnboarding() {
+        permissionOnboardingActive = true
+        permissionOnboardingWantsShizuku = try {
+            Shizuku.pingBinder() && Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
+        } catch (_: Exception) { false }
+
+        val root = FrameLayout(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(5, 9, 19), Color.rgb(10, 22, 39), Color.rgb(21, 30, 57)))
+            clipChildren = false
+            clipToPadding = false
+        }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_NEVER
+            clipToPadding = false
+            clipChildren = false
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(22), dp(76), dp(22), dp(30))
+            clipChildren = false
+            clipToPadding = false
+        }
+        scroll.addView(content, FrameLayout.LayoutParams(-1, -2))
+        root.addView(scroll, FrameLayout.LayoutParams(-1, -1))
+
+        // The same active Dynamic Island component used by Home is present during setup.
+        dynamicIslandContainer = null
+        dynamicIslandIcon = null
+        dynamicIslandTitle = null
+        dynamicIslandDetail = null
+        dynamicIslandProgress = null
+        dynamicIslandExpandedWidthPx = minOf(dp(338), (resources.displayMetrics.widthPixels - dp(36)).coerceAtLeast(dp(210)))
+        val island = createDynamicIsland()
+        root.addView(island, FrameLayout.LayoutParams(dp(188), dp(42), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            topMargin = dp(10)
+        })
+
+        val brand = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(19))
+        }
+        brand.addView(label("RYUZA OFFICIAL", 10f, Color.rgb(191, 221, 255), true).apply { letterSpacing = 0.17f })
+        brand.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        brand.addView(pill("SETUP 01 / 03", Color.rgb(21, 49, 72), Color.rgb(135, 215, 255)))
+        content.addView(brand, LinearLayout.LayoutParams(-1, -2))
+
+        val heroPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(19), dp(22), dp(19), dp(20))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(20, 47, 76), Color.rgb(25, 34, 68), Color.rgb(35, 30, 68))).apply {
+                cornerRadius = dp(27).toFloat()
+                setStroke(dp(1), Color.rgb(67, 117, 164))
+            }
+            elevation = dp(8).toFloat()
+        }
+        val heroAvatar = mascotBadge(78, animated = false)
+        heroPanel.addView(heroAvatar, LinearLayout.LayoutParams(dp(78), dp(78)).apply { bottomMargin = dp(13) })
+        heroPanel.addView(pill("WELCOME EXPERIENCE", Color.rgb(25, 61, 88), Color.rgb(150, 226, 255)))
+        heroPanel.addView(label("Siapkan akses\nRyuza Official", 25f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(11), 0, dp(7))
+            setLineSpacing(dp(1).toFloat(), 1f)
+        })
+        heroPanel.addView(label(
+            "Aktifkan izin yang diperlukan agar notifikasi, koneksi Shizuku, dan pemasangan script berjalan lancar.",
+            11f, Color.rgb(190, 207, 231), false
+        ).apply {
+            gravity = Gravity.CENTER
+            setLineSpacing(dp(3).toFloat(), 1.02f)
+            setPadding(dp(4), 0, dp(4), 0)
+        })
+        content.addView(heroPanel, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(17) })
+
+        val permissionHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), dp(3), dp(2), dp(9))
+        }
+        permissionHeader.addView(label("PENGATURAN IZIN", 9f, Color.rgb(126, 213, 235), true))
+        permissionHeader.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        permissionHeader.addView(label("AMAN & TERKONTROL", 8f, Color.rgb(128, 153, 184), true))
+        content.addView(permissionHeader)
+
+        val notificationCard = card().apply {
+            setPadding(dp(15), dp(14), dp(15), dp(14))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(19, 37, 58), Color.rgb(15, 28, 46))).apply {
+                cornerRadius = dp(20).toFloat()
+                setStroke(dp(1), Color.rgb(48, 78, 105))
+            }
+        }
+        val notificationRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val notificationIcon = TextView(this).apply {
+            text = "♢"; textSize = 23f; gravity = Gravity.CENTER; setTextColor(Color.rgb(142, 209, 255))
+            background = rounded(Color.rgb(27, 62, 91), 14); layoutParams = LinearLayout.LayoutParams(dp(43), dp(43))
+        }
+        notificationRow.addView(notificationIcon)
+        val notificationCopy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(11), 0, 0, 0) }
+        notificationCopy.addView(label("Notifikasi Ryuza", 13f, Color.WHITE, true))
+        notificationCopy.addView(label("Pengumuman, update, dan aktivitas script komunitas.", 9.5f, Color.rgb(158, 180, 207), false).apply {
+            setPadding(0, dp(3), 0, 0); maxLines = 2
+        })
+        notificationRow.addView(notificationCopy, LinearLayout.LayoutParams(0, -2, 1f))
+        notificationCard.addView(notificationRow)
+        permissionNotificationStatusText = label("Memeriksa status izin…", 9f, Color.rgb(151, 188, 215), true).apply {
+            setPadding(dp(2), dp(10), 0, dp(3))
+        }
+        notificationCard.addView(permissionNotificationStatusText)
+        permissionNotificationButton = makeSecondaryButton("IZINKAN NOTIFIKASI") {
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), notificationRequest)
+            } else {
+                refreshPermissionOnboardingStatus()
+            }
+        }.apply { minHeight = dp(43); textSize = 10f }
+        notificationCard.addView(permissionNotificationButton, params(top = 8))
+        content.addView(notificationCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(11) })
+
+        val shizukuCard = card().apply {
+            setPadding(dp(15), dp(14), dp(15), dp(14))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(20, 38, 65), Color.rgb(19, 27, 53))).apply {
+                cornerRadius = dp(20).toFloat()
+                setStroke(dp(1), Color.rgb(67, 91, 145))
+            }
+        }
+        val shizukuRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val shizukuIcon = TextView(this).apply {
+            text = "⚡"; textSize = 21f; gravity = Gravity.CENTER; setTextColor(Color.rgb(170, 194, 255))
+            background = rounded(Color.rgb(42, 52, 94), 14); layoutParams = LinearLayout.LayoutParams(dp(43), dp(43))
+        }
+        shizukuRow.addView(shizukuIcon)
+        val shizukuCopy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(11), 0, 0, 0) }
+        shizukuCopy.addView(label("Akses Shizuku", 13f, Color.WHITE, true))
+        shizukuCopy.addView(label("Diperlukan untuk scan ZIP dan memasang asset ke folder game.", 9.5f, Color.rgb(158, 180, 207), false).apply {
+            setPadding(0, dp(3), 0, 0); maxLines = 2
+        })
+        shizukuRow.addView(shizukuCopy, LinearLayout.LayoutParams(0, -2, 1f))
+        shizukuCard.addView(shizukuRow)
+        permissionShizukuStatusText = label("Memeriksa status Shizuku…", 9f, Color.rgb(151, 188, 215), true).apply {
+            setPadding(dp(2), dp(10), 0, dp(3))
+        }
+        shizukuCard.addView(permissionShizukuStatusText)
+        permissionShizukuButton = primaryButton("HUBUNGKAN SHIZUKU") {
+            permissionOnboardingWantsShizuku = true
+            requestShizukuPermissionFromOnboarding(openManagerWhenOffline = true)
+        }.apply { minHeight = dp(45); textSize = 10f }
+        shizukuCard.addView(permissionShizukuButton, params(top = 8))
+        content.addView(shizukuCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(11) })
+
+        val fileCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(15), dp(13), dp(15), dp(13))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(17, 29, 45)); cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.rgb(43, 62, 84))
+            }
+        }
+        fileCard.addView(TextView(this).apply {
+            text = "▣"; textSize = 21f; gravity = Gravity.CENTER; setTextColor(Color.rgb(128, 213, 205))
+            background = rounded(Color.rgb(23, 63, 63), 13)
+        }, LinearLayout.LayoutParams(dp(42), dp(42)))
+        val fileCopy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(11), 0, 0, 0) }
+        fileCopy.addView(label("Akses file saat diperlukan", 11f, Color.WHITE, true))
+        fileCopy.addView(label("Ryuza memakai pemilih file Android dan Shizuku. Tidak meminta akses semua file atau izin overlay.",
+            9f, Color.rgb(148, 172, 198), false).apply { setPadding(0, dp(3), 0, 0); maxLines = 3 })
+        fileCard.addView(fileCopy, LinearLayout.LayoutParams(0, -2, 1f))
+        content.addView(fileCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(18) })
+
+        val continueButton = primaryButton("LANJUT KE BERANDA  →") {
+            licensePrefs.edit().putBoolean(permissionOnboardingPreference, true).apply()
+            permissionOnboardingActive = false
+            permissionOnboardingWantsShizuku = false
+            permissionWelcomeAnimator?.cancel()
+            permissionWelcomeAnimator = null
+            enterLicensedHome()
+        }.apply { minHeight = dp(52); textSize = 12f }
+        content.addView(continueButton, LinearLayout.LayoutParams(-1, dp(52)))
+        content.addView(label("Izin Shizuku dapat diaktifkan lagi dari Home. Notifikasi bersifat opsional.",
+            8.5f, Color.rgb(119, 143, 175), false).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(9), dp(11), dp(9), 0)
+        }, LinearLayout.LayoutParams(-1, -2))
+
+        setContentView(root)
+        applyImmersiveMode()
+        content.alpha = 0f
+        content.translationY = dp(18).toFloat()
+        content.animate().alpha(1f).translationY(0f).setDuration(430L)
+            .setInterpolator(DecelerateInterpolator()).start()
+        showDynamicIsland("RYUZA SETUP", "Menyiapkan akses perangkat", kind = "idle")
+        animateDynamicIslandSize(expanded = true)
+        permissionWelcomeAnimator?.cancel()
+        permissionWelcomeAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1900L
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            addUpdateListener { animator ->
+                val phase = animator.animatedValue as Float
+                heroAvatar.translationY = dp(3).toFloat() * (1f - phase)
+                heroAvatar.scaleX = 0.99f + (0.015f * phase)
+                heroAvatar.scaleY = 0.99f + (0.015f * phase)
+            }
+            start()
+        }
+        refreshPermissionOnboardingStatus()
+        if (permissionOnboardingWantsShizuku) {
+            mainHandler.postDelayed({ requestShizukuPermissionFromOnboarding() }, 700L)
+        }
+    }
+
+    private fun refreshPermissionOnboardingStatus() {
+        if (!permissionOnboardingActive) return
+        val notificationAllowed = Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        permissionNotificationStatusText?.apply {
+            text = if (notificationAllowed) "●  Notifikasi diizinkan" else "○  Belum diizinkan — aktifkan untuk menerima pengumuman"
+            setTextColor(if (notificationAllowed) Color.rgb(107, 226, 178) else Color.rgb(232, 194, 122))
+        }
+        permissionNotificationButton?.apply {
+            text = if (notificationAllowed) "NOTIFIKASI SIAP  ✓" else "IZINKAN NOTIFIKASI"
+            isEnabled = !notificationAllowed
+            alpha = if (notificationAllowed) 0.72f else 1f
+        }
+        val serverActive = try { Shizuku.pingBinder() } catch (_: Exception) { false }
+        val shizukuAllowed = serverActive && try {
+            Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+        } catch (_: Exception) { false }
+        permissionShizukuStatusText?.apply {
+            text = when {
+                shizukuAllowed -> "●  Server aktif • izin Ryuza diberikan"
+                serverActive -> "◉  Server aktif • menunggu persetujuan izin"
+                else -> "○  Server belum aktif • mulai melalui aplikasi Shizuku"
+            }
+            setTextColor(if (shizukuAllowed) Color.rgb(107, 226, 178) else Color.rgb(232, 194, 122))
+        }
+        permissionShizukuButton?.apply {
+            text = when {
+                shizukuAllowed -> "SHIZUKU TERHUBUNG  ✓"
+                serverActive -> "MINTA IZIN SHIZUKU"
+                else -> "BUKA & AKTIFKAN SHIZUKU"
+            }
+            isEnabled = !shizukuAllowed
+            alpha = if (shizukuAllowed) 0.78f else 1f
+        }
+    }
+
+    private fun requestShizukuPermissionFromOnboarding(openManagerWhenOffline: Boolean = false) {
+        if (!permissionOnboardingActive || isFinishing || isDestroyed) return
+        val serverActive = try { Shizuku.pingBinder() } catch (_: Exception) { false }
+        if (!serverActive) {
+            refreshPermissionOnboardingStatus()
+            if (openManagerWhenOffline) {
+                try {
+                    val launch = packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+                    if (launch != null) startActivity(launch)
+                    else startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/RikkaApps/Shizuku/releases/latest")))
+                } catch (_: Exception) {
+                    try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/RikkaApps/Shizuku/releases/latest"))) } catch (_: Exception) { }
+                }
+            }
+            return
+        }
+        val alreadyGranted = try { Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED } catch (_: Exception) { false }
+        if (alreadyGranted) {
+            permissionOnboardingWantsShizuku = false
+            refreshPermissionOnboardingStatus()
+            bindExtractService()
+            return
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (permissionRequestInFlight || now - lastShizukuPermissionRequestAt < 2_000L) return
+        try {
+            permissionRequestInFlight = true
+            lastShizukuPermissionRequestAt = now
+            showDynamicIsland("Meminta izin Shizuku", "Konfirmasi izin untuk Ryuza", kind = "shizuku")
+            Shizuku.requestPermission(permissionRequest)
+        } catch (error: Exception) {
+            permissionRequestInFlight = false
+            permissionShizukuStatusText?.text = "Gagal meminta izin: ${error.message ?: error.javaClass.simpleName}"
+            refreshPermissionOnboardingStatus()
+        }
     }
 
     /** Build a compact iPhone-inspired activity pill anchored to the top of the app. */
@@ -5232,6 +5592,7 @@ class MainActivity : Activity() {
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED && pending != null) {
                 postNotification(pending.first, pending.second, pendingNotificationId)
             }
+            if (permissionOnboardingActive) refreshPermissionOnboardingStatus()
         }
     }
 
