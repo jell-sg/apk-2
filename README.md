@@ -51,3 +51,7 @@ Shizuku UserService extraction, ZIP validation, Dynamic Island progress, install
 - If no exact match exists, a new backup is saved normally. If the temporary duplicate cannot be removed, installation is cancelled safely.
 
 Build version: `2.5.15` (versionCode `65`). No Firebase Rules change is required.
+
+## Backup Center v2.5.16
+
+The app now includes a dedicated Backup tab for full Art/Audio/UI backup management. Archives are stored in app-private `files/RyuzaBackups`. Restore verifies archive contents and first creates a safety backup of files it will replace.
