@@ -14,6 +14,7 @@ import java.io.IOException
 import java.io.Closeable
 import java.io.FilterInputStream
 import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.InputStream
 import java.io.FileInputStream
 import java.util.Locale
@@ -22,6 +23,8 @@ import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
+import java.util.zip.Deflater
 
 /** Shizuku user service: scans, previews and extracts only detected asset folders. */
 class ExtractUserService : IExtractService.Stub() {
@@ -411,6 +414,146 @@ class ExtractUserService : IExtractService.Stub() {
             .put("destination", root.path)
             .put("valid", true)
         return result.toString()
+    }
+
+    /**
+     * Creates a ZIP containing only existing asset files that the selected source ZIP
+     * would overwrite. Entry names are identical to the relative paths used by extract(),
+     * so the archive can later be restored into the same assets root without path rewriting.
+     * The ZIP bytes are streamed to the app process through a pipe, allowing the app to store
+     * the archive inside its private files directory while this service runs as Shizuku shell.
+     */
+    override fun backupExisting(
+        zipFd: ParcelFileDescriptor,
+        destination: String,
+        selectedCategories: String,
+        backupOutputFd: ParcelFileDescriptor,
+        callback: IExtractCallback
+    ): String {
+        return try {
+            backupExistingInternal(zipFd, destination, selectedCategories, backupOutputFd, callback)
+        } catch (error: Exception) {
+            try { backupOutputFd.close() } catch (_: Exception) { }
+            try { zipFd.close() } catch (_: Exception) { }
+            throw IllegalStateException(error.message ?: "Backup asset lama gagal dibuat.", error)
+        } finally {
+            try { backupOutputFd.close() } catch (_: Exception) { }
+            try { zipFd.close() } catch (_: Exception) { }
+        }
+    }
+
+    private fun backupExistingInternal(
+        zipFd: ParcelFileDescriptor,
+        destination: String,
+        selectedCategories: String,
+        backupOutputFd: ParcelFileDescriptor,
+        callback: IExtractCallback
+    ): String {
+        val selected = selectedSet(selectedCategories)
+        if (selected.isEmpty()) throw IOException("Pilih minimal satu folder asset untuk backup.")
+        val root = File(destination).canonicalFile
+        if (!root.exists() || !root.isDirectory) throw IOException("Folder assets MLBB belum tersedia untuk backup.")
+
+        // Preserve source ZIP order while de-duplicating repeated paths.
+        val candidates = LinkedHashMap<String, File>()
+        var archiveEntries = 0
+        openZipArchive(zipFd).use { archive ->
+            archive.forEachEntry { entry, input ->
+                archiveEntries++
+                if (archiveEntries > maxEntries) throw IOException("ZIP berisi terlalu banyak item untuk backup.")
+                if (entry.isDirectory) return@forEachEntry
+                val match = matchPath(entry.name, false) ?: return@forEachEntry
+                if (match.category !in selected || match.relativeParts.isEmpty()) return@forEachEntry
+                val target = canonicalOutput(root, match.relativeParts)
+                if (target.exists()) {
+                    if (!target.isFile) throw IOException("Backup dibatalkan: tujuan '${match.relativeParts.joinToString("/")}' bukan file biasa.")
+                    val relative = match.relativeParts.joinToString("/")
+                    if (!candidates.containsKey(relative)) candidates[relative] = target
+                }
+            }
+        }
+
+        if (candidates.isEmpty()) {
+            // Closing the pipe is still required so the app-side reader can finish cleanly.
+            try { backupOutputFd.close() } catch (_: Exception) { }
+            return JSONObject()
+                .put("created", false)
+                .put("files", 0)
+                .put("bytes", 0L)
+                .put("verified", true)
+                .put("message", "Tidak ada file lama yang akan ditimpa; backup tidak diperlukan.")
+                .toString()
+        }
+
+        var expectedBytes = 0L
+        val snapshots = LinkedHashMap<String, Pair<Long, Long>>()
+        for ((relative, file) in candidates) {
+            val canonical = file.canonicalFile
+            val prefix = root.path + File.separator
+            if (!canonical.path.startsWith(prefix)) throw IOException("Path backup keluar dari folder assets.")
+            if (!canonical.isFile || !canonical.canRead()) throw IOException("File lama tidak dapat dibaca untuk backup: $relative")
+            val length = canonical.length()
+            expectedBytes += length
+            if (expectedBytes > maxBytes) throw IOException("Ukuran backup melebihi batas aman 2 GB.")
+            snapshots[relative] = length to canonical.lastModified()
+        }
+
+        var completedFiles = 0
+        var completedBytes = 0L
+        var lastProgressAt = 0L
+        var lastProgressBytes = 0L
+        val output = ZipOutputStream(BufferedOutputStream(ParcelFileDescriptor.AutoCloseOutputStream(backupOutputFd)))
+        output.setLevel(Deflater.DEFAULT_COMPRESSION)
+        output.use { zip ->
+            try { callback.onProgress(0, candidates.size, 0L, expectedBytes) } catch (_: RemoteException) { }
+            val buffer = ByteArray(64 * 1024)
+            for ((relative, file) in candidates) {
+                val before = snapshots[relative] ?: throw IOException("Metadata backup hilang: $relative")
+                val current = file.canonicalFile
+                if (!current.isFile || current.length() != before.first || current.lastModified() != before.second) {
+                    throw IOException("File berubah saat backup berlangsung: $relative. Ulangi pemasangan.")
+                }
+                val entry = ZipEntry(relative).apply { time = before.second.coerceAtLeast(0L) }
+                zip.putNextEntry(entry)
+                FileInputStream(current).buffered().use { input ->
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        if (read == 0) continue
+                        zip.write(buffer, 0, read)
+                        completedBytes += read
+                        if (completedBytes > maxBytes) throw IOException("Ukuran backup melewati batas 2 GB.")
+                        val now = SystemClock.elapsedRealtime()
+                        if (completedBytes - lastProgressBytes >= 256L * 1024L || now - lastProgressAt >= 180L) {
+                            try { callback.onProgress(completedFiles + 1, candidates.size, completedBytes, expectedBytes) } catch (_: RemoteException) { }
+                            lastProgressAt = now
+                            lastProgressBytes = completedBytes
+                        }
+                    }
+                }
+                zip.closeEntry()
+                val after = current.canonicalFile
+                if (!after.isFile || after.length() != before.first || after.lastModified() != before.second) {
+                    throw IOException("File berubah ketika sedang dicadangkan: $relative. Backup dibatalkan.")
+                }
+                completedFiles++
+                try { callback.onProgress(completedFiles, candidates.size, completedBytes, expectedBytes) } catch (_: RemoteException) { }
+                lastProgressAt = SystemClock.elapsedRealtime()
+                lastProgressBytes = completedBytes
+            }
+            zip.finish()
+            zip.flush()
+        }
+        if (completedFiles != candidates.size || completedBytes != expectedBytes) {
+            throw IOException("Backup belum lengkap: ${completedFiles}/${candidates.size} file.")
+        }
+        return JSONObject()
+            .put("created", true)
+            .put("files", completedFiles)
+            .put("bytes", completedBytes)
+            .put("verified", true)
+            .put("entryPaths", JSONArray().apply { candidates.keys.forEach { put(it) } })
+            .toString()
     }
 
     override fun extract(

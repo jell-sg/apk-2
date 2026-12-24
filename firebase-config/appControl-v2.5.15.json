@@ -1,0 +1,10 @@
+{
+  "latestVersionCode": 65,
+  "latestVersionName": "2.5.15",
+  "minSupportedVersionCode": 0,
+  "updateUrl": "",
+  "updateSha256": "",
+  "updateMessage": "Pemeriksaan ukuran dan duplikasi backup sebelum pemasangan script.",
+  "maintenanceEnabled": false,
+  "maintenanceMessage": "Ryuza Official Script sedang dalam pemeliharaan."
+}

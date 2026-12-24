@@ -72,6 +72,7 @@ import java.util.Calendar
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
 
 class MainActivity : Activity() {
     private data class RemoteAnnouncement(
@@ -84,6 +85,16 @@ class MainActivity : Activity() {
         val id: String,
         val fileName: String,
         val createdAtMs: Long
+    )
+    /** Metadata signature for a backup ZIP. The uncompressed byte total is used as a
+     * fast size check; per-entry path, length and CRC prevent same-size different data
+     * from being incorrectly treated as a duplicate.
+     */
+    private data class BackupZipEntrySignature(val size: Long, val crc: Long)
+    private data class BackupZipManifest(
+        val entryCount: Int,
+        val totalUncompressedBytes: Long,
+        val entries: Map<String, BackupZipEntrySignature>
     )
 
     private data class CatalogOption(val name: String, val url: String)
@@ -446,7 +457,7 @@ class MainActivity : Activity() {
             .processNameSuffix("ryuza_extract")
             .debuggable(false)
             // Bump the UserService version so Shizuku replaces older extractor processes after this release.
-            .version(29)
+            .version(30)
     }
 
     /**
@@ -2121,6 +2132,7 @@ class MainActivity : Activity() {
             dynamicIslandToken++
             val iconText = when (kind) {
                 "download" -> "↓"
+                "backup" -> "▣"
                 "scan" -> "⌕"
                 "shizuku" -> "⚡"
                 "recovery" -> "↻"
@@ -2150,7 +2162,7 @@ class MainActivity : Activity() {
                 progress?.visibility = View.VISIBLE
                 progress?.isIndeterminate = false
                 progress?.setProgress(percent.coerceIn(0, 100), true)
-            } else if (kind in setOf("working", "download", "scan", "shizuku", "recovery")) {
+            } else if (kind in setOf("working", "download", "backup", "scan", "shizuku", "recovery")) {
                 progress?.visibility = View.VISIBLE
                 progress?.isIndeterminate = true
             } else {
@@ -2302,6 +2314,7 @@ class MainActivity : Activity() {
             externalDynamicBarIcon?.apply {
                 text = when (kind) {
                     "download" -> "↓"
+                    "backup" -> "▣"
                     "scan" -> "⌕"
                     "shizuku" -> "ϟ"
                     "recovery" -> "↻"
@@ -2318,7 +2331,7 @@ class MainActivity : Activity() {
                     visibility = View.VISIBLE
                     isIndeterminate = false
                     setProgress(percent.coerceIn(0, 100), true)
-                } else if (kind in setOf("working", "download", "scan", "shizuku", "recovery")) {
+                } else if (kind in setOf("working", "download", "backup", "scan", "shizuku", "recovery")) {
                     visibility = View.VISIBLE
                     isIndeterminate = true
                 } else {
@@ -2328,7 +2341,7 @@ class MainActivity : Activity() {
             }
             val screenWidth = resources.displayMetrics.widthPixels
             val width = minOf(dp(232), (screenWidth - dp(28)).coerceAtLeast(dp(184)))
-            val height = if (percent != null || kind in setOf("working", "download", "scan", "shizuku", "recovery")) dp(49) else dp(43)
+            val height = if (percent != null || kind in setOf("working", "download", "backup", "scan", "shizuku", "recovery")) dp(49) else dp(43)
             val params = externalDynamicBarLayoutParams ?: WindowManager.LayoutParams(
                 width,
                 height,
@@ -4873,6 +4886,317 @@ class MainActivity : Activity() {
     }
 
 
+    /**
+     * Reads ZIP central-directory metadata. When verifyContents is true, each entry is also
+     * streamed and its actual size/CRC is checked. Directory entries are ignored because
+     * backups preserve files and their relative paths only.
+     */
+    private fun readBackupZipManifest(file: File, verifyContents: Boolean): BackupZipManifest? {
+        if (!file.isFile || file.length() < 22L) return null
+        return try {
+            java.util.zip.ZipFile(file).use { archive ->
+                val metadata = linkedMapOf<String, BackupZipEntrySignature>()
+                var totalBytes = 0L
+                val entries = archive.entries()
+                val buffer = ByteArray(64 * 1024)
+                while (entries.hasMoreElements()) {
+                    val entry = entries.nextElement()
+                    if (entry.isDirectory) continue
+                    val path = entry.name
+                    if (path.isBlank() || path.startsWith("/") || path.contains('\\') ||
+                        path.split('/').any { it == ".." || it.isBlank() }) return null
+                    if (entry.size < 0L || entry.crc < 0L) return null
+                    if (metadata.containsKey(path)) return null
+                    if (Long.MAX_VALUE - totalBytes < entry.size) return null
+
+                    if (verifyContents) {
+                        val crc = java.util.zip.CRC32()
+                        var actualSize = 0L
+                        archive.getInputStream(entry).use { input ->
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read < 0) break
+                                if (read == 0) continue
+                                crc.update(buffer, 0, read)
+                                actualSize += read.toLong()
+                            }
+                        }
+                        if (actualSize != entry.size || crc.value != entry.crc) return null
+                    }
+                    metadata[path] = BackupZipEntrySignature(entry.size, entry.crc)
+                    totalBytes += entry.size
+                }
+                if (metadata.isEmpty()) null else BackupZipManifest(
+                    entryCount = metadata.size,
+                    totalUncompressedBytes = totalBytes,
+                    entries = metadata
+                )
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Find an already verified backup for exactly the same old asset set. Size and entry
+     * count are checked first, followed by exact path/size/CRC metadata. A final full read
+     * verifies the existing archive before it is reused. Same-sized but different files
+     * are never considered duplicates because their CRCs will differ.
+     */
+    private fun findEquivalentExistingBackup(
+        newBackup: File,
+        backupDirectory: File,
+        newManifest: BackupZipManifest
+    ): File? {
+        val newArchiveLength = newBackup.length()
+        val existingBackups = backupDirectory.listFiles { candidate ->
+            candidate.isFile && candidate.extension.equals("zip", ignoreCase = true) &&
+                candidate.canonicalPath != newBackup.canonicalPath
+        }.orEmpty().sortedWith(
+            compareByDescending<File> { it.length() == newArchiveLength }
+                .thenByDescending { it.lastModified() }
+        )
+
+        for (candidate in existingBackups) {
+            // Fast size filters first. The archive byte length is useful for ranking, while
+            // total uncompressed bytes and file count define the payload-size identity.
+            if (candidate.length() <= 0L) continue
+            val candidateManifest = readBackupZipManifest(candidate, verifyContents = false) ?: continue
+            if (candidateManifest.entryCount != newManifest.entryCount) continue
+            if (candidateManifest.totalUncompressedBytes != newManifest.totalUncompressedBytes) continue
+            if (candidateManifest.entries != newManifest.entries) continue
+
+            // Verify the candidate's actual data before trusting/reusing an older backup.
+            val fullyVerified = readBackupZipManifest(candidate, verifyContents = true)
+            if (fullyVerified == newManifest) return candidate
+        }
+        return null
+    }
+
+    /**
+     * Requests the Shizuku service to archive only existing files matching entries in the
+     * selected script ZIP. The resulting ZIP is streamed into app-private files/RyuzaBackups,
+     * then reopened and fully read to verify entry count and CRCs before installation continues.
+     */
+    private fun createVerifiedScriptBackup(
+        service: IExtractService,
+        source: Uri,
+        selectedJson: String,
+        sourceName: String,
+        progressListener: (Int, Int, Long, Long) -> Unit
+    ): JSONObject {
+        val backupDirectory = File(filesDir, "RyuzaBackups")
+        if (!backupDirectory.exists() && !backupDirectory.mkdirs()) {
+            throw java.io.IOException("Folder backup aplikasi tidak dapat dibuat.")
+        }
+        if (!backupDirectory.isDirectory || !backupDirectory.canWrite()) {
+            throw java.io.IOException("Folder backup aplikasi tidak dapat ditulis.")
+        }
+
+        val sourceBase = File(sourceName).name.substringBeforeLast('.', File(sourceName).name)
+            .replace(Regex("[^A-Za-z0-9._-]"), "_").take(48).ifBlank { "script" }
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        var backupFile = File(backupDirectory, "${sourceBase}_before_install_${stamp}.zip")
+        var suffix = 1
+        while (backupFile.exists()) {
+            backupFile = File(backupDirectory, "${sourceBase}_before_install_${stamp}_${suffix++}.zip")
+        }
+        val temporaryFile = File(backupDirectory, ".${backupFile.name}.part")
+        if (temporaryFile.exists() && !temporaryFile.delete()) {
+            throw java.io.IOException("File backup sementara lama tidak dapat dibersihkan.")
+        }
+
+        val sourceFd = openZipFileDescriptor(source)
+            ?: throw java.io.IOException("File ZIP tidak dapat dibuka untuk membuat backup.")
+        val pipe = try {
+            ParcelFileDescriptor.createPipe()
+        } catch (error: Exception) {
+            try { sourceFd.close() } catch (_: Exception) { }
+            throw java.io.IOException("Saluran penyimpanan backup tidak dapat dibuat: ${error.message}", error)
+        }
+        val pipeReader = pipe[0]
+        val pipeWriter = pipe[1]
+        val readerError = AtomicReference<Throwable?>(null)
+        val readerThread = Thread({
+            try {
+                ParcelFileDescriptor.AutoCloseInputStream(pipeReader).use { input ->
+                    FileOutputStream(temporaryFile).buffered().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            if (read > 0) output.write(buffer, 0, read)
+                        }
+                        output.flush()
+                    }
+                }
+            } catch (error: Throwable) {
+                readerError.set(error)
+                try { pipeReader.close() } catch (_: Exception) { }
+            }
+        }, "ryuza-backup-pipe-reader")
+
+        val callback = object : IExtractCallback.Stub() {
+            override fun onProgress(currentFile: Int, totalFiles: Int, bytesProcessed: Long, totalBytes: Long) {
+                progressListener.invoke(currentFile, totalFiles, bytesProcessed, totalBytes)
+            }
+        }
+
+        var serviceResult: JSONObject? = null
+        var serviceFailure: Throwable? = null
+        try {
+            readerThread.start()
+            try {
+                serviceResult = JSONObject(service.backupExisting(sourceFd, destination, selectedJson, pipeWriter, callback))
+            } catch (error: Throwable) {
+                serviceFailure = error
+            }
+        } finally {
+            try { sourceFd.close() } catch (_: Exception) { }
+            try { pipeWriter.close() } catch (_: Exception) { }
+        }
+
+        try {
+            readerThread.join(10L * 60L * 1000L)
+        } catch (interrupted: InterruptedException) {
+            Thread.currentThread().interrupt()
+            try { pipeReader.close() } catch (_: Exception) { }
+            try { temporaryFile.delete() } catch (_: Exception) { }
+            throw java.io.IOException("Proses backup terhenti sebelum selesai.", interrupted)
+        }
+        if (readerThread.isAlive) {
+            try { pipeReader.close() } catch (_: Exception) { }
+            try { temporaryFile.delete() } catch (_: Exception) { }
+            throw java.io.IOException("Proses penyimpanan backup terlalu lama dan dihentikan demi keamanan.")
+        }
+        readerError.get()?.let { error ->
+            try { temporaryFile.delete() } catch (_: Exception) { }
+            throw java.io.IOException("Gagal menyimpan arsip backup: ${error.message ?: error.javaClass.simpleName}", error)
+        }
+        serviceFailure?.let { error ->
+            try { temporaryFile.delete() } catch (_: Exception) { }
+            throw java.io.IOException("Layanan Shizuku gagal membuat backup: ${error.message ?: error.javaClass.simpleName}", error)
+        }
+
+        val result = serviceResult ?: run {
+            try { temporaryFile.delete() } catch (_: Exception) { }
+            throw java.io.IOException("Layanan backup tidak mengembalikan hasil.")
+        }
+        val expectedFiles = result.optInt("files", 0)
+        val expectedBytes = result.optLong("bytes", 0L)
+        if (expectedFiles <= 0) {
+            try { temporaryFile.delete() } catch (_: Exception) { }
+            return result.put("stored", false).put("backupName", "")
+        }
+        if (!result.optBoolean("created", false) || !temporaryFile.isFile || temporaryFile.length() <= 0L) {
+            try { temporaryFile.delete() } catch (_: Exception) { }
+            throw java.io.IOException("Arsip backup kosong atau tidak berhasil dibuat.")
+        }
+
+        var committed = false
+        try {
+            // Re-open every entry to force decompression and CRC validation before touching assets.
+            var verifiedEntries = 0
+            var verifiedBytes = 0L
+            val verifiedPaths = linkedSetOf<String>()
+            val verifiedManifestEntries = linkedMapOf<String, BackupZipEntrySignature>()
+            val expectedPathsJson = result.optJSONArray("entryPaths") ?: JSONArray()
+            val expectedPaths = (0 until expectedPathsJson.length()).map { expectedPathsJson.optString(it) }.toSet()
+            java.util.zip.ZipFile(temporaryFile).use { backupZip ->
+                val entries = backupZip.entries()
+                val buffer = ByteArray(64 * 1024)
+                while (entries.hasMoreElements()) {
+                    val entry = entries.nextElement()
+                    if (entry.isDirectory) continue
+                    if (entry.name.startsWith("/") || entry.name.contains('\\') ||
+                        entry.name.split('/').any { it == ".." || it.isBlank() }) {
+                        throw java.io.IOException("Arsip backup memiliki path yang tidak aman.")
+                    }
+                    if (!verifiedPaths.add(entry.name)) throw java.io.IOException("Arsip backup memiliki path duplikat: ${entry.name}")
+                    val crc = java.util.zip.CRC32()
+                    var entryBytes = 0L
+                    backupZip.getInputStream(entry).use { input ->
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            if (read > 0) {
+                                crc.update(buffer, 0, read)
+                                entryBytes += read.toLong()
+                                verifiedBytes += read.toLong()
+                            }
+                        }
+                    }
+                    if (entry.size != entryBytes || entry.crc != crc.value) {
+                        throw java.io.IOException("Verifikasi ukuran/CRC backup gagal untuk ${entry.name}.")
+                    }
+                    verifiedManifestEntries[entry.name] = BackupZipEntrySignature(entryBytes, crc.value)
+                    verifiedEntries++
+                }
+            }
+            if (verifiedEntries != expectedFiles || verifiedBytes != expectedBytes ||
+                expectedPaths.size != expectedFiles || verifiedPaths != expectedPaths) {
+                throw java.io.IOException("Verifikasi backup tidak cocok: $verifiedEntries/$expectedFiles file dan struktur path.")
+            }
+            val newManifest = BackupZipManifest(
+                entryCount = verifiedEntries,
+                totalUncompressedBytes = verifiedBytes,
+                entries = verifiedManifestEntries
+            )
+
+            // Prevent duplicate backups. Reuse an existing archive only when total size,
+            // file count, exact relative paths and CRCs all match and its contents verify.
+            val duplicateBackup = findEquivalentExistingBackup(temporaryFile, backupDirectory, newManifest)
+            if (duplicateBackup != null) {
+                val existingArchiveBytes = duplicateBackup.length()
+                val temporaryArchiveBytes = temporaryFile.length()
+                if (!temporaryFile.delete()) {
+                    throw java.io.IOException("Backup identik sudah ada (${duplicateBackup.name}), tetapi file sementara tidak dapat dihapus.")
+                }
+                committed = true
+                licensePrefs.edit()
+                    .putString("last_script_backup_path", duplicateBackup.absolutePath)
+                    .putString("last_script_backup_name", duplicateBackup.name)
+                    .putLong("last_script_backup_at", System.currentTimeMillis())
+                    .apply()
+                Log.i(
+                    "RyuzaBackup",
+                    "Reused existing backup ${duplicateBackup.name}; duplicate temp removed. " +
+                        "Archive sizes: existing=$existingArchiveBytes bytes, temporary duplicate=$temporaryArchiveBytes bytes."
+                )
+                return result
+                    .put("stored", true)
+                    .put("duplicate", true)
+                    .put("reusedExisting", true)
+                    .put("backupName", duplicateBackup.name)
+                    .put("backupPath", duplicateBackup.absolutePath)
+                    .put("verifiedEntries", verifiedEntries)
+                    .put("verifiedBytes", verifiedBytes)
+                    .put("message", "Backup identik sudah tersedia; arsip lama digunakan kembali.")
+            }
+            val usable = backupDirectory.usableSpace
+            if (usable > 0L && temporaryFile.length() > usable) {
+                throw java.io.IOException("Ruang penyimpanan tidak cukup untuk menyimpan backup.")
+            }
+            if (!temporaryFile.renameTo(backupFile)) {
+                throw java.io.IOException("Backup valid tetapi gagal dipindahkan ke folder penyimpanan aplikasi.")
+            }
+            committed = true
+            licensePrefs.edit()
+                .putString("last_script_backup_path", backupFile.absolutePath)
+                .putString("last_script_backup_name", backupFile.name)
+                .putLong("last_script_backup_at", System.currentTimeMillis())
+                .apply()
+            return result
+                .put("stored", true)
+                .put("backupName", backupFile.name)
+                .put("backupPath", backupFile.absolutePath)
+                .put("verifiedEntries", verifiedEntries)
+                .put("verifiedBytes", verifiedBytes)
+        } finally {
+            if (!committed) try { temporaryFile.delete() } catch (_: Exception) { }
+        }
+    }
+
     private fun checkSpaceAndExtract(preview: JSONObject, overwriteExisting: Boolean) {
         val available = preview.optLong("availableBytes")
         val needed = if (overwriteExisting) preview.optLong("requiredBytes")
@@ -4920,17 +5244,71 @@ class MainActivity : Activity() {
         progressBar.progress = 0
         progressText.text = "Menyiapkan ekstraksi…"
         showDynamicIsland("Memasang script", File(zipName).name.take(58), 0, "working")
-        setStatus(if (overwriteExisting) "Mengekstrak dan mengganti file yang sama…" else "Mengekstrak dan melewati file yang sudah ada…", true)
+        setStatus(if (overwriteExisting) "Backup file lama akan dibuat terlebih dahulu, lalu script dipasang…" else "Script dipasang tanpa menimpa file lama…", true)
         tapFeedback(extractButton)
         val selectedJson = JSONArray().apply { selectedFolders.forEach { put(it) } }.toString()
         Thread {
             var countPfd: ParcelFileDescriptor? = null
             var extractPfd: ParcelFileDescriptor? = null
+            var backupStageActive = false
             try {
                 countPfd = openZipFileDescriptor(source)
                     ?: throw IllegalStateException("File ZIP tidak dapat dibuka untuk validasi")
                 extractPfd = openZipFileDescriptor(source)
                     ?: throw IllegalStateException("File ZIP tidak dapat dibuka untuk ekstraksi")
+
+                var backupSummary: JSONObject? = null
+                if (overwriteExisting) {
+                    backupStageActive = true
+                    runOnUiThread {
+                        showDynamicIsland("Memindai asset lama", "Mencocokkan path ZIP dengan folder assets", 0, "backup")
+                        progressText.text = "Memeriksa file lama yang akan ditimpa…"
+                    }
+                    val backupSummaryResult = createVerifiedScriptBackup(
+                        service = service,
+                        source = source,
+                        selectedJson = selectedJson,
+                        sourceName = zipName
+                    ) { currentFile, totalFiles, bytesProcessed, totalBytes ->
+                        val now = SystemClock.elapsedRealtime()
+                        val percent = when {
+                            totalBytes > 0L -> ((bytesProcessed * 100.0) / totalBytes).toInt().coerceIn(0, 99)
+                            totalFiles > 0 -> ((currentFile * 100f) / totalFiles).toInt().coerceIn(0, 99)
+                            else -> 0
+                        }
+                        runOnUiThread {
+                            if (isFinishing || isDestroyed) return@runOnUiThread
+                            val detail = if (totalBytes > 0L) "${formatBytes(bytesProcessed)} / ${formatBytes(totalBytes)}" else "$currentFile / $totalFiles file"
+                            progressBar.progress = percent
+                            progressText.text = "Backup asset lama • $detail"
+                            showDynamicIsland("Mencadangkan asset lama", "$currentFile/$totalFiles file • $detail", percent, "backup")
+                        }
+                    }
+                    backupSummary = backupSummaryResult
+                    backupStageActive = false
+                    if (backupSummaryResult.optInt("files", 0) > 0 && backupSummaryResult.optBoolean("stored", false)) {
+                        val backedFiles = backupSummaryResult.optInt("files")
+                        val backupSize = formatBytes(backupSummaryResult.optLong("bytes"))
+                        val backupName = backupSummaryResult.optString("backupName")
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                if (backupSummaryResult.optBoolean("reusedExisting", false)) {
+                                    showDynamicIsland("Backup sudah tersedia", "$backedFiles file • arsip identik digunakan kembali", 100, "success", hideAfterMs = 1_900L)
+                                } else {
+                                    showDynamicIsland("Backup terverifikasi", "$backedFiles file • $backupSize tersimpan", 100, "success", hideAfterMs = 1_700L)
+                                }
+                            }
+                        }
+                        Log.i("RyuzaBackup", "Verified backup saved: $backupName ($backedFiles files, $backupSize)")
+                    } else {
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                showDynamicIsland("Tidak ada asset lama", "Backup tidak diperlukan; lanjut memasang", 100, "success", hideAfterMs = 1_300L)
+                            }
+                        }
+                    }
+                }
+
                 var lastUiUpdate = 0L
                 val callback = object : IExtractCallback.Stub() {
                     override fun onProgress(currentFile: Int, totalFiles: Int, bytesProcessed: Long, totalBytes: Long) {
@@ -4962,6 +5340,9 @@ class MainActivity : Activity() {
                 // The service return is the authoritative completion signal. Avoid walking the entire
                 // existing assets tree here: large installations can make that second scan look frozen at 100%.
                 val finalResult = service.extract(countPfd!!, extractPfd!!, destination, selectedJson, overwriteExisting, callback)
+                val backupNameForHistory = backupSummary?.takeIf { it.optBoolean("stored", false) }
+                    ?.optString("backupName")?.takeIf { it.isNotBlank() }
+                val historyResult = if (backupNameForHistory != null) "$finalResult Backup: $backupNameForHistory (terverifikasi di files/RyuzaBackups)." else finalResult
                 // Fire-and-forget audit event: monitoring must never delay or fail the installation.
                 queueScriptInstallEvent(zipName)
                 diagnosticLastExtractDurationMs = (System.currentTimeMillis() - extractionStartedAtMs).coerceAtLeast(0L)
@@ -4974,7 +5355,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     progressBar.progress = 100
-                    progressText.text = "100% • $finalResult"
+                    progressText.text = "100% • $historyResult"
                     showDynamicIsland(
                         "Pemasangan berhasil",
                         "${File(zipName).name.take(42)} • selesai",
@@ -4983,8 +5364,8 @@ class MainActivity : Activity() {
                         hideAfterMs = 4_500L
                     )
                     setStatus("Ekstraksi selesai", true)
-                    addHistory(zipName, finalResult)
-                    showFinishedNotification("Ekstraksi selesai", "$zipName berhasil diproses.")
+                    addHistory(zipName, historyResult)
+                    showFinishedNotification("Ekstraksi selesai", if (backupNameForHistory != null) "$zipName berhasil dipasang. Backup tersimpan: $backupNameForHistory" else "$zipName berhasil diproses.")
                     isExtracting = false
                     scanButton.isEnabled = true
                     setFolderChecksEnabled(true)
@@ -4997,25 +5378,32 @@ class MainActivity : Activity() {
                 reportDeviceDiagnostic(
                     appHealth = "error",
                     extractorStatus = if (isExtractorTransportFailure(e)) "offline" else "error",
-                    stage = "extract_failed",
+                    stage = if (backupStageActive) "backup_failed" else "extract_failed",
                     message = message,
-                    errorTitle = "Ekstraksi ZIP",
+                    errorTitle = if (backupStageActive) "Backup sebelum pemasangan" else "Ekstraksi ZIP",
                     isError = true
                 )
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     progressText.text = "Ekstraksi gagal: $message"
                     showDynamicIsland(
-                        if (isLikelyZipReadError(message)) "ZIP tidak dapat dibaca" else "Pemasangan gagal",
+                        when { backupStageActive -> "Backup gagal • pemasangan dibatalkan"; isLikelyZipReadError(message) -> "ZIP tidak dapat dibaca"; else -> "Pemasangan gagal" },
                         message.take(62),
                         null,
                         "error",
                         hideAfterMs = 7_000L
                     )
-                    setStatus("Ekstraksi gagal", false)
-                    if (isExtractorTransportFailure(e)) recoverExtractorService("Layanan extractor terputus saat ekstraksi. Periksa folder assets sebelum mencoba ulang.", true)
-                    addError("Ekstraksi", message)
-                    if (!isLikelyZipReadError(message)) showFinishedNotification("Ekstraksi gagal", message)
+                    setStatus(if (backupStageActive) "Backup gagal • script tidak dipasang" else "Ekstraksi gagal", false)
+                    if (backupStageActive) addError("Backup sebelum pemasangan", message)
+                    if (isExtractorTransportFailure(e)) recoverExtractorService(
+                        if (backupStageActive) "Layanan extractor terputus saat membuat backup. Tidak ada script baru yang dipasang." else "Layanan extractor terputus saat ekstraksi. Periksa folder assets sebelum mencoba ulang.",
+                        true
+                    )
+                    if (!backupStageActive) addError("Ekstraksi", message)
+                    if (!isLikelyZipReadError(message)) showFinishedNotification(
+                        if (backupStageActive) "Backup gagal • script belum dipasang" else "Ekstraksi gagal",
+                        message
+                    )
                     isExtracting = false
                     scanButton.isEnabled = true
                     setFolderChecksEnabled(true)

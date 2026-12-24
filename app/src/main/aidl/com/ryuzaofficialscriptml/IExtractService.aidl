@@ -10,5 +10,6 @@ interface IExtractService {
     String listDownloadZipFiles(String directoryPath) = 4;
     ParcelFileDescriptor openDownloadZip(String filePath) = 5;
     boolean ping() = 6;
+    String backupExisting(in ParcelFileDescriptor zipFd, String destination, String selectedCategories, in ParcelFileDescriptor backupOutputFd, IExtractCallback callback) = 7;
     void destroy() = 16777114;
 }
