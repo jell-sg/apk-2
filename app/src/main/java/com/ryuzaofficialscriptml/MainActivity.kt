@@ -229,15 +229,7 @@ class MainActivity : Activity() {
     private var isExtracting = false
     private var pendingNotification: Pair<String, String>? = null
     private var previewInProgress = false
-    private var progressDialog: Dialog? = null
     private var resultPopupDialog: Dialog? = null
-    private var progressPopupBar: ProgressBar? = null
-    private var progressPopupPercent: TextView? = null
-    private var progressPopupDetail: TextView? = null
-    private var progressPopupStatus: TextView? = null
-    private var progressPopupIllustration: ImageView? = null
-    private var progressIllustrationRunnable: Runnable? = null
-    private var progressIllustrationFrameIndex = 0
     private val mainHandler = Handler(Looper.getMainLooper())
     private var homeGreetingText: TextView? = null
     private val homeGreetingUpdater = object : Runnable {
@@ -573,7 +565,6 @@ class MainActivity : Activity() {
         mainHandler.removeCallbacks(homeGreetingUpdater)
         mainHandler.removeCallbacks(presenceHeartbeat)
         mainHandler.removeCallbacks(announcementPoll)
-        stopProgressIllustrationAnimation()
         mainHandler.removeCallbacks(homeGreetingUpdater)
         dynamicIslandHideRunnable?.let { mainHandler.removeCallbacks(it) }
         dynamicIslandHideRunnable = null
@@ -588,8 +579,6 @@ class MainActivity : Activity() {
         try { patchDownloadExecutor.shutdownNow() } catch (_: Exception) { }
         patchProgressDialog?.dismiss()
         patchProgressDialog = null
-        progressDialog?.dismiss()
-        progressDialog = null
         resultPopupDialog?.dismiss()
         resultPopupDialog = null
         Shizuku.removeRequestPermissionResultListener(permissionListener)
@@ -633,7 +622,6 @@ class MainActivity : Activity() {
         activityInForeground = false
         mainHandler.removeCallbacks(presenceHeartbeat)
         mainHandler.removeCallbacks(announcementPoll)
-        stopProgressIllustrationAnimation()
         if (licenseVerified) queuePresenceUpdate(false)
         stopHomeLogoAnimations()
         super.onPause()
@@ -4009,7 +3997,7 @@ class MainActivity : Activity() {
                         checkSpaceAndExtract(result, overwriteExisting = false)
                     } else {
                         autoInstallFromDownload = false
-                        showDynamicIsland("Preview siap", "$files file siap diperiksa sebelum dipasang", 100, "success", hideAfterMs = 2_400L)
+                        showDynamicIsland("Preview siap", "${result.optInt("files")} file siap diperiksa sebelum dipasang", 100, "success", hideAfterMs = 2_400L)
                         showPreviewConfirmation(result)
                     }
                     runPendingShizukuActions()
@@ -4250,229 +4238,19 @@ class MainActivity : Activity() {
             else preview.optLong("requiredBytesIfSkipping", preview.optLong("requiredBytes"))
         if (available > 0 && needed > available) {
             setStatus("Ruang penyimpanan tidak mencukupi", false)
-            showAnimatedResultPopup(false, "PENYIMPANAN TIDAK CUKUP", "Pemasangan dibatalkan agar file game tidak terpasang setengah jalan.", "Dibutuhkan: ${formatBytes(needed)}\nTersedia: ${formatBytes(available)}\nKosongkan penyimpanan lalu coba lagi.")
+            showDynamicIsland(
+                "Penyimpanan tidak cukup",
+                "Butuh ${formatBytes(needed)} • tersedia ${formatBytes(available)}",
+                null,
+                "error",
+                hideAfterMs = 7_000L
+            )
             return
         }
         if (available <= 0) {
             storageStatusText.text = "Peringatan: ruang kosong tidak dapat dibaca oleh sistem. Lanjutkan dengan memastikan penyimpanan mencukupi."
         }
         startExtraction(overwriteExisting)
-    }
-
-    private fun progressIllustrationFrames(): IntArray = intArrayOf(
-        R.drawable.anim_loading_red,
-        R.drawable.anim_loading_sign,
-        R.drawable.anim_wait_clock,
-        R.drawable.anim_loading_blue,
-        R.drawable.anim_loading_spinner_card,
-        R.drawable.anim_processing_character
-    )
-
-    /** Cross-fade two transparent sticker frames instead of fading to an empty view. */
-    private fun crossfadeIllustration(imageView: ImageView, fromRes: Int, toRes: Int, durationMs: Long = 620L) {
-        if (fromRes == toRes) {
-            imageView.setImageResource(toRes)
-            return
-        }
-        val from = resources.getDrawable(fromRes, theme).mutate()
-        val to = resources.getDrawable(toRes, theme).mutate()
-        val transition = TransitionDrawable(arrayOf(from, to)).apply {
-            isCrossFadeEnabled = true
-        }
-        imageView.setImageDrawable(transition)
-        transition.startTransition(durationMs.toInt().coerceAtLeast(1))
-    }
-
-    private fun startProgressIllustrationAnimation(imageView: ImageView) {
-        stopProgressIllustrationAnimation()
-        val frames = progressIllustrationFrames()
-        progressIllustrationFrameIndex = 0
-        imageView.setImageResource(frames.first())
-        imageView.alpha = 1f
-        imageView.scaleX = 1f
-        imageView.scaleY = 1f
-        val frameTask = object : Runnable {
-            override fun run() {
-                if (progressPopupIllustration !== imageView || progressDialog?.isShowing != true) return
-                val nextIndex = (progressIllustrationFrameIndex + 1) % frames.size
-                crossfadeIllustration(imageView, frames[progressIllustrationFrameIndex], frames[nextIndex], 620L)
-                progressIllustrationFrameIndex = nextIndex
-                // Let each illustration remain visible after the 620 ms cross-fade.
-                mainHandler.postDelayed(this, 1850L)
-            }
-        }
-        progressIllustrationRunnable = frameTask
-        mainHandler.postDelayed(frameTask, 1850L)
-    }
-
-    private fun stopProgressIllustrationAnimation() {
-        progressIllustrationRunnable?.let { mainHandler.removeCallbacks(it) }
-        progressIllustrationRunnable = null
-        progressPopupIllustration?.animate()?.cancel()
-    }
-
-    private fun showExtractionProgressPopup() {
-        stopProgressIllustrationAnimation()
-        progressDialog?.dismiss()
-        val dialog = Dialog(this)
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        dialog.setCancelable(false)
-
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(20), dp(19), dp(20), dp(18))
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(15, 32, 49), Color.rgb(10, 21, 36), Color.rgb(17, 25, 48))).apply {
-                cornerRadius = dp(28).toFloat()
-                setStroke(dp(1), Color.rgb(56, 134, 164))
-            }
-            elevation = dp(18).toFloat()
-        }
-        val topLine = View(this).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.rgb(58, 214, 220), Color.rgb(102, 132, 255), Color.TRANSPARENT))
-        }
-        panel.addView(topLine, LinearLayout.LayoutParams(dp(86), dp(3)).apply { bottomMargin = dp(13) })
-        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        header.addView(pill("CYBER INSTALL CORE", Color.rgb(18, 58, 74), Color.rgb(125, 226, 237)))
-        header.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        header.addView(pill("LIVE", Color.rgb(18, 61, 53), Color.rgb(116, 233, 194)))
-        panel.addView(header)
-
-        val illustration = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            setImageResource(R.drawable.anim_loading_blue)
-            background = ColorDrawable(Color.TRANSPARENT)
-            clipToOutline = false
-            contentDescription = "Animasi pemasangan Ryuza"
-            alpha = 1f
-            setLayerType(View.LAYER_TYPE_HARDWARE, null)
-        }
-        panel.addView(illustration, LinearLayout.LayoutParams(-1, dp(132)).apply {
-            topMargin = dp(5)
-            bottomMargin = dp(3)
-        })
-        panel.addView(label("Memasang Script", 21f, Color.rgb(246, 250, 255), true).apply {
-            gravity = Gravity.CENTER
-            setPadding(0, dp(2), 0, dp(3))
-        })
-        val status = label("Menyiapkan layanan Shizuku…", 10.5f, Color.rgb(164, 190, 211), false).apply {
-            gravity = Gravity.CENTER
-            setPadding(dp(3), dp(4), dp(3), dp(15))
-        }
-        panel.addView(status)
-
-        val progressTrack = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(13), dp(14), dp(13))
-            background = GradientDrawable().apply {
-                setColor(Color.rgb(17, 34, 52))
-                cornerRadius = dp(18).toFloat()
-                setStroke(dp(1), Color.rgb(42, 76, 99))
-            }
-        }
-        val percentRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val percent = label("0%", 30f, Color.rgb(242, 250, 255), true)
-        percentRow.addView(percent, LinearLayout.LayoutParams(0, -2, 1f))
-        percentRow.addView(label("PROGRESS", 8f, Color.rgb(125, 174, 199), true).apply { letterSpacing = 0.12f })
-        progressTrack.addView(percentRow)
-        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
-            progress = 0
-            val track = GradientDrawable().apply { setColor(Color.rgb(37, 57, 77)); cornerRadius = dp(12).toFloat() }
-            val fill = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.rgb(48, 193, 212), Color.rgb(76, 135, 242), Color.rgb(130, 117, 255))).apply { cornerRadius = dp(12).toFloat() }
-            progressDrawable = LayerDrawable(arrayOf(track, ClipDrawable(fill, Gravity.START, ClipDrawable.HORIZONTAL))).apply {
-                setId(0, android.R.id.background)
-                setId(1, android.R.id.progress)
-            }
-        }
-        progressTrack.addView(bar, LinearLayout.LayoutParams(-1, dp(8)).apply { topMargin = dp(11); bottomMargin = dp(10) })
-        val detail = label("0 / 0 file  •  0 B diproses", 9.5f, Color.rgb(155, 181, 204), false)
-        progressTrack.addView(detail)
-        panel.addView(progressTrack)
-        panel.addView(label("Tetap di aplikasi sampai pemasangan selesai.", 9f, Color.rgb(119, 148, 173), false).apply {
-            gravity = Gravity.CENTER
-            setPadding(0, dp(14), 0, 0)
-        })
-
-        dialog.setContentView(panel)
-        presentPremiumDialog(dialog, panel, widthDp = 390, dimAmount = 0.80f, animate = false)
-        progressDialog = dialog
-        progressPopupBar = bar
-        progressPopupPercent = percent
-        progressPopupDetail = detail
-        progressPopupStatus = status
-        progressPopupIllustration = illustration
-        dialog.setOnDismissListener { stopProgressIllustrationAnimation() }
-        startProgressIllustrationAnimation(illustration)
-        panel.alpha = 0f
-        panel.scaleX = 0.96f
-        panel.scaleY = 0.96f
-        panel.translationY = dp(12).toFloat()
-        panel.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
-            .setDuration(275L).setInterpolator(DecelerateInterpolator()).start()
-    }
-
-    private fun updateExtractionProgressPopup(percent: Int, currentFile: Int, totalFiles: Int, bytesProcessed: Long, totalBytes: Long) {
-        // 100% is reserved for a successful return from the Shizuku extraction call.
-        val safePercent = percent.coerceIn(0, 99)
-        progressPopupBar?.let { it.setProgress(safePercent, true) }
-        progressPopupPercent?.text = "$safePercent%"
-        val byteDetail = if (totalBytes > 0L) "${formatBytes(bytesProcessed)} / ${formatBytes(totalBytes)}" else formatBytes(bytesProcessed)
-        progressPopupDetail?.text = "$currentFile / $totalFiles file  •  $byteDetail diproses"
-        progressPopupStatus?.text = if (safePercent >= 99) "Menyelesaikan file terakhir…" else "Sedang menyalin asset ke folder tujuan…"
-    }
-
-    private fun finishExtractionProgressPopup(success: Boolean, detail: String) {
-        stopProgressIllustrationAnimation()
-        val finalIllustration = if (success) R.drawable.anim_success_sukses
-            else if (isLikelyZipReadError(detail)) R.drawable.anim_error_word else R.drawable.anim_failed_word
-        val activeProgressFrames = progressIllustrationFrames()
-        val previousIllustration = activeProgressFrames.getOrElse(progressIllustrationFrameIndex) { activeProgressFrames.first() }
-        showDynamicIsland(
-            if (success) "Pemasangan berhasil" else "Pemasangan gagal",
-            detail.take(76),
-            if (success) 100 else null,
-            if (success) "success" else "error",
-            hideAfterMs = if (success) 4_500L else 6_000L
-        )
-        if (success) {
-            progressPopupBar?.setProgress(100, true)
-            progressPopupPercent?.text = "100%"
-            progressPopupStatus?.text = "Ekstraksi berhasil diselesaikan"
-            progressPopupDetail?.text = detail
-        } else {
-            progressPopupStatus?.text = "Ekstraksi tidak selesai"
-            progressPopupDetail?.text = detail.take(150)
-        }
-        progressPopupIllustration?.let { crossfadeIllustration(it, previousIllustration, finalIllustration, 560L) }
-        progressPopupIllustration?.animate()?.cancel()
-        progressPopupIllustration?.alpha = 0.78f
-        progressPopupIllustration?.scaleX = 0.94f
-        progressPopupIllustration?.scaleY = 0.94f
-        progressPopupIllustration?.animate()?.alpha(1f)?.scaleX(1f)?.scaleY(1f)?.setDuration(380)?.start()
-
-        // Leave the progress card visible briefly, then show a dedicated animated result popup.
-        mainHandler.postDelayed({
-            progressDialog?.dismiss()
-            progressDialog = null
-            progressPopupBar = null
-            progressPopupPercent = null
-            progressPopupDetail = null
-            progressPopupStatus = null
-            progressPopupIllustration = null
-            applyImmersiveMode()
-            if (isFinishing || isDestroyed) return@postDelayed
-            if (!success && isLikelyZipReadError(detail)) {
-                showZipRepairInstructions(detail)
-            } else if (success) {
-                showAnimatedResultPopup(true, "PEMASANGAN BERHASIL", "Script berhasil dipasang ke folder assets Mobile Legends.", detail)
-            } else {
-                showAnimatedResultPopup(false, "PEMASANGAN GAGAL", "Ryuza tidak dapat menyelesaikan pemasangan script.", detail)
-            }
-        }, 850L)
     }
 
     private fun startExtraction(overwriteExisting: Boolean) {
@@ -4500,7 +4278,6 @@ class MainActivity : Activity() {
         setFolderChecksEnabled(false)
         progressBar.progress = 0
         progressText.text = "Menyiapkan ekstraksi…"
-        showExtractionProgressPopup()
         showDynamicIsland("Memasang script", File(zipName).name.take(58), 0, "working")
         setStatus(if (overwriteExisting) "Mengekstrak dan mengganti file yang sama…" else "Mengekstrak dan melewati file yang sudah ada…", true)
         tapFeedback(extractButton)
@@ -4532,7 +4309,6 @@ class MainActivity : Activity() {
                             progressBar.progress = percent
                             val byteDetail = if (totalBytes > 0L) "${formatBytes(bytesProcessed)} / ${formatBytes(totalBytes)}" else formatBytes(bytesProcessed)
                             progressText.text = "$percent%  •  $currentFile / $totalFiles file  •  $byteDetail diproses"
-                            updateExtractionProgressPopup(percent, currentFile, totalFiles, bytesProcessed, totalBytes)
                             showDynamicIsland(
                                 "Memasang script",
                                 "$currentFile/$totalFiles file • ${formatBytes(bytesProcessed)}",
@@ -4558,7 +4334,13 @@ class MainActivity : Activity() {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     progressBar.progress = 100
                     progressText.text = "100% • $finalResult"
-                    finishExtractionProgressPopup(true, finalResult)
+                    showDynamicIsland(
+                        "Pemasangan berhasil",
+                        "${File(zipName).name.take(42)} • selesai",
+                        100,
+                        "success",
+                        hideAfterMs = 4_500L
+                    )
                     setStatus("Ekstraksi selesai", true)
                     addHistory(zipName, finalResult)
                     showFinishedNotification("Ekstraksi selesai", "$zipName berhasil diproses.")
@@ -4582,7 +4364,13 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     progressText.text = "Ekstraksi gagal: $message"
-                    finishExtractionProgressPopup(false, message)
+                    showDynamicIsland(
+                        if (isLikelyZipReadError(message)) "ZIP tidak dapat dibaca" else "Pemasangan gagal",
+                        message.take(62),
+                        null,
+                        "error",
+                        hideAfterMs = 7_000L
+                    )
                     setStatus("Ekstraksi gagal", false)
                     if (isExtractorTransportFailure(e)) recoverExtractorService("Layanan extractor terputus saat ekstraksi. Periksa folder assets sebelum mencoba ulang.", true)
                     addError("Ekstraksi", message)
