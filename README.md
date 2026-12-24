@@ -91,14 +91,5 @@ The Admin page separates healthy, error, recovering/attention, and offline devic
 
 Home now includes a Fix Ikon Hero & Skill card. Tapping it downloads the supplied GitHub Release ZIP with an iOS-style progress dialog, validates the download, then invokes the existing Shizuku scan/preview/extract pipeline. Unsupported ZIP layouts are rejected by the extractor validator.
 
-
-## Current UI release: v2.5.8
-See `CHANGELOG-v2.5.8.md` for the complete UI refresh.
-
-
-## Current UI release: v2.5.8
-See `CHANGELOG-v2.5.8.md` for the complete UI refresh.
-
-
-## Current UI release: v2.5.8
-See `CHANGELOG-v2.5.8.md` for the complete UI refresh.
+## Current UI release: v2.5.9
+See `CHANGELOG-v2.5.9.md` for the Dynamic Island and iOS-style activity experience.
