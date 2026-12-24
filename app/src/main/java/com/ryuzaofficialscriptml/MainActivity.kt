@@ -437,7 +437,7 @@ class MainActivity : Activity() {
         panel: View? = null,
         widthDp: Int = 400,
         heightPx: Int = -2,
-        dimAmount: Float = 0.72f,
+        dimAmount: Float = 0.74f,
         gravity: Int = Gravity.CENTER,
         animate: Boolean = true
     ) {
@@ -447,48 +447,43 @@ class MainActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         window.setDimAmount(dimAmount)
         window.attributes = window.attributes.apply { this.gravity = gravity }
-        val availableWidth = (resources.displayMetrics.widthPixels - dp(28)).coerceAtLeast(dp(260))
+        val availableWidth = (resources.displayMetrics.widthPixels - dp(32)).coerceAtLeast(dp(270))
         window.setLayout(minOf(dp(widthDp), availableWidth), heightPx)
         applyImmersiveToWindow(window)
 
         if (dialog is AlertDialog) {
             intArrayOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL)
                 .forEachIndexed { index, buttonType ->
-                dialog.getButton(buttonType)?.apply {
-                    isAllCaps = false
-                    textSize = 11f
-                    typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(if (index == 0) Color.rgb(245, 246, 255) else Color.rgb(196, 207, 229))
-                    background = if (index == 0) GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                        intArrayOf(Color.rgb(111, 88, 246), Color.rgb(158, 82, 225))).apply { cornerRadius = dp(13).toFloat() }
-                    else rounded(Color.rgb(39, 48, 72), 13).apply { setStroke(dp(1), Color.rgb(70, 82, 113)) }
-                    minHeight = dp(42)
+                    dialog.getButton(buttonType)?.apply {
+                        isAllCaps = false
+                        textSize = 11f
+                        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                        setTextColor(if (index == 0) Color.rgb(246, 252, 255) else Color.rgb(190, 210, 229))
+                        background = if (index == 0) GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                            intArrayOf(Color.rgb(38, 180, 203), Color.rgb(61, 120, 224))).apply { cornerRadius = dp(14).toFloat() }
+                        else rounded(Color.rgb(27, 43, 61), 14).apply { setStroke(dp(1), Color.rgb(53, 76, 98)) }
+                        minHeight = dp(43)
+                    }
                 }
-            }
-            // Resolve the framework alert title id dynamically: android.R.id.alertTitle
-            // is hidden from some compile SDK stubs and can fail Kotlin compilation.
             val alertTitleId = window.context.resources.getIdentifier("alertTitle", "id", "android")
             if (alertTitleId != 0) {
                 window.decorView.findViewById<TextView>(alertTitleId)?.apply {
-                    setTextColor(Color.rgb(248, 249, 255))
-                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(Color.rgb(245, 250, 255))
+                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 }
             }
         }
 
         if (animate) {
-            val surface = panel ?: run {
-                val content = window.decorView.findViewById<ViewGroup>(android.R.id.content)
-                content?.getChildAt(0)
-            }
+            val surface = panel ?: window.decorView.findViewById<ViewGroup>(android.R.id.content)?.getChildAt(0)
             surface?.let {
                 it.animate().cancel()
                 it.alpha = 0f
-                it.scaleX = 0.96f
-                it.scaleY = 0.96f
-                it.translationY = dp(10).toFloat()
+                it.scaleX = 0.975f
+                it.scaleY = 0.975f
+                it.translationY = dp(12).toFloat()
                 it.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
-                    .setDuration(245L).setInterpolator(DecelerateInterpolator()).start()
+                    .setDuration(265L).setInterpolator(DecelerateInterpolator()).start()
             }
         }
     }
@@ -635,7 +630,7 @@ class MainActivity : Activity() {
             isFillViewport = true
             overScrollMode = View.OVER_SCROLL_NEVER
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(5, 8, 20), Color.rgb(13, 18, 39), Color.rgb(27, 20, 57)))
+                intArrayOf(Color.rgb(6, 11, 20), Color.rgb(13, 23, 39), Color.rgb(18, 32, 52)))
         }
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -649,7 +644,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(22), dp(25), dp(22), dp(22))
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(24, 33, 57), Color.rgb(16, 23, 42))).apply {
+                intArrayOf(Color.rgb(19, 31, 49), Color.rgb(16, 27, 43))).apply {
                 cornerRadius = dp(27).toFloat()
                 setStroke(dp(1), Color.rgb(65, 79, 117))
             }
@@ -660,7 +655,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_HORIZONTAL
             bottomMargin = dp(15)
         })
-        panel.addView(pill("NEBULA MEMBER ACCESS", Color.rgb(43, 38, 83), Color.rgb(205, 194, 255)))
+        panel.addView(pill("NEBULA MEMBER ACCESS", Color.rgb(18, 49, 64), Color.rgb(150, 221, 236)))
         panel.addView(label("Selamat datang di\nRyuza Official", 25f, Color.WHITE, true).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(11), 0, dp(5))
@@ -673,7 +668,7 @@ class MainActivity : Activity() {
             setLineSpacing(dp(2).toFloat(), 1f)
         })
 
-        val inputLabel = label("MASUKKAN SERIAL KEY", 9f, Color.rgb(192, 183, 255), true).apply {
+        val inputLabel = label("MASUKKAN SERIAL KEY", 9f, Color.rgb(126, 215, 228), true).apply {
             letterSpacing = 0.13f
             setPadding(dp(2), 0, 0, dp(8))
         }
@@ -685,7 +680,7 @@ class MainActivity : Activity() {
             background = GradientDrawable().apply {
                 setColor(Color.rgb(10, 17, 32))
                 cornerRadius = dp(16).toFloat()
-                setStroke(dp(1), Color.rgb(73, 91, 130))
+                setStroke(dp(1), Color.rgb(48, 75, 99))
             }
             setPadding(dp(13), dp(3), dp(5), dp(3))
         }
@@ -712,9 +707,9 @@ class MainActivity : Activity() {
             letterSpacing = 0.04f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setTextColor(Color.rgb(215, 207, 255))
+            setTextColor(Color.rgb(177, 228, 242))
             setPadding(dp(11), dp(12), dp(11), dp(12))
-            background = rounded(Color.rgb(47, 49, 91), 12)
+            background = rounded(Color.rgb(21, 54, 71), 12)
             isClickable = true
             isFocusable = true
             setOnClickListener {
@@ -753,7 +748,7 @@ class MainActivity : Activity() {
         licenseActionButton = action
         panel.addView(action, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(12) })
 
-        val help = label("Belum punya serial key? Hubungi admin", 10f, Color.rgb(180, 170, 235), true).apply {
+        val help = label("Belum punya serial key? Hubungi admin", 10f, Color.rgb(142, 199, 218), true).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(17), 0, dp(5))
             isClickable = true
@@ -1530,16 +1525,16 @@ class MainActivity : Activity() {
         homeLogoImage = null
         homeLogoRing = null
         homeGreetingText = null
-        window.statusBarColor = Color.rgb(8, 11, 25)
-        window.navigationBarColor = Color.rgb(8, 11, 25)
+        window.statusBarColor = Color.rgb(7, 12, 22)
+        window.navigationBarColor = Color.rgb(7, 12, 22)
         applyImmersiveMode()
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(8, 11, 25), Color.rgb(12, 15, 34)))
+                intArrayOf(Color.rgb(7, 12, 22), Color.rgb(12, 15, 34)))
         }
-        pageHost = FrameLayout(this).apply { setBackgroundColor(Color.rgb(8, 11, 25)) }
+        pageHost = FrameLayout(this).apply { setBackgroundColor(Color.rgb(7, 12, 22)) }
         root.addView(pageHost, LinearLayout.LayoutParams(-1, 0, 1f))
 
         val pages = listOf(
@@ -1566,30 +1561,44 @@ class MainActivity : Activity() {
 
     private fun pageScroll(content: LinearLayout): ScrollView = ScrollView(this).apply {
         isFillViewport = true
+        clipToPadding = false
         overScrollMode = View.OVER_SCROLL_NEVER
         background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            intArrayOf(Color.rgb(8, 12, 27), Color.rgb(10, 17, 34), Color.rgb(12, 14, 31)))
+            intArrayOf(Color.rgb(7, 12, 22), Color.rgb(9, 17, 29), Color.rgb(11, 20, 34)))
         addView(content)
     }
 
     private fun pageContent(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(18), dp(20), dp(18), dp(30))
+        clipToPadding = false
+        setPadding(dp(19), dp(22), dp(19), dp(34))
     }
 
     private fun addPageHeader(content: LinearLayout, eyebrow: String, title: String, subtitle: String) {
-        val eyebrowPill = pill(eyebrow.uppercase(Locale.ROOT), Color.rgb(39, 35, 78), Color.rgb(190, 177, 255)).apply {
-            textSize = 8.5f
-            letterSpacing = 0.12f
-            setPadding(dp(10), dp(6), dp(10), dp(6))
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(4), 0, 0)
         }
-        content.addView(eyebrowPill, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(9) })
-        content.addView(label(title, 28f, Color.rgb(247, 249, 255), true).apply {
-            setPadding(0, 0, 0, dp(5)); letterSpacing = -0.025f
+        val eyebrowPill = pill(eyebrow.uppercase(Locale.ROOT), Color.rgb(19, 52, 67), Color.rgb(116, 224, 235)).apply {
+            textSize = 8f
+            letterSpacing = 0.15f
+            setPadding(dp(11), dp(7), dp(11), dp(7))
+        }
+        header.addView(eyebrowPill, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(12) })
+        header.addView(label(title, 29f, Color.rgb(246, 250, 255), true).apply {
+            letterSpacing = -0.035f
+            setPadding(0, 0, 0, dp(6))
         })
-        content.addView(label(subtitle, 12f, Color.rgb(157, 174, 205), false).apply {
-            setLineSpacing(dp(3).toFloat(), 1f); maxLines = 3
+        header.addView(label(subtitle, 12f, Color.rgb(154, 174, 199), false).apply {
+            setLineSpacing(dp(3).toFloat(), 1.02f)
+            maxLines = 3
         })
+        content.addView(header)
+        val divider = View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.rgb(49, 197, 211), Color.rgb(73, 106, 169), Color.TRANSPARENT))
+        }
+        content.addView(divider, LinearLayout.LayoutParams(dp(72), dp(2)).apply { topMargin = dp(14) })
     }
 
     private fun mascotBadge(sizeDp: Int, animated: Boolean = false): FrameLayout {
@@ -1655,21 +1664,29 @@ class MainActivity : Activity() {
     }
 
     private fun brandHeader(): LinearLayout {
-        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        header.addView(mascotBadge(50), LinearLayout.LayoutParams(dp(50), dp(50)))
-        val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
-        texts.addView(label("RYUZA OFFICIAL", 14f, Color.rgb(249, 250, 255), true).apply { letterSpacing = 0.015f })
-        texts.addView(label("NEBULA SCRIPT STUDIO", 8f, Color.rgb(156, 169, 204), true).apply { letterSpacing = 0.13f; setPadding(0, dp(3), 0, 0) })
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, dp(3))
+        }
+        header.addView(mascotBadge(46), LinearLayout.LayoutParams(dp(46), dp(46)))
+        val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(11), 0, 0, 0) }
+        texts.addView(label("RYUZA OFFICIAL", 14f, Color.rgb(246, 250, 255), true).apply { letterSpacing = 0.025f })
+        texts.addView(label("SCRIPT MANAGEMENT", 8f, Color.rgb(132, 164, 190), true).apply {
+            letterSpacing = 0.14f
+            setPadding(0, dp(3), 0, 0)
+        })
         header.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(pill("OFFICIAL", Color.rgb(35, 50, 72), Color.rgb(166, 216, 255)))
+        header.addView(pill("OFFICIAL", Color.rgb(18, 53, 67), Color.rgb(127, 226, 236)))
         return header
     }
 
     private fun createHomePage(): View {
-        val content = pageContent().apply { setPadding(dp(18), dp(15), dp(18), dp(30)) }
+        val content = pageContent().apply { setPadding(dp(18), dp(15), dp(18), dp(34)) }
         val brand = brandHeader()
         content.addView(brand)
-        homeGreetingText = label(greetingCopyForNow(), 10f, Color.rgb(177, 198, 235), true).apply {
+
+        homeGreetingText = label(greetingCopyForNow(), 11f, Color.rgb(161, 199, 218), true).apply {
             setPadding(dp(2), dp(13), 0, 0)
             letterSpacing = 0.015f
             maxLines = 1
@@ -1680,198 +1697,221 @@ class MainActivity : Activity() {
         val edition = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(16), 0, dp(10))
+            setPadding(0, dp(17), 0, dp(11))
         }
-        edition.addView(pill("NEBULA CONTROL CENTER", Color.rgb(45, 36, 91), Color.rgb(211, 199, 255)))
-        edition.addView(label("  •  ${BuildConfig.VERSION_NAME.uppercase(Locale.ROOT)}", 8f, Color.rgb(123, 146, 187), true))
+        edition.addView(pill("CONTROL CENTER", Color.rgb(18, 54, 70), Color.rgb(122, 226, 237)))
+        edition.addView(label("  /  ${BuildConfig.VERSION_NAME.uppercase(Locale.ROOT)}", 8f, Color.rgb(123, 153, 180), true))
         content.addView(edition)
 
         val hero = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(19), dp(19), dp(19), dp(17))
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(83, 57, 167), Color.rgb(48, 44, 122), Color.rgb(18, 49, 82))).apply {
+                intArrayOf(Color.rgb(27, 87, 112), Color.rgb(35, 67, 117), Color.rgb(39, 48, 93))).apply {
                 cornerRadius = dp(27).toFloat()
-                setStroke(dp(1), Color.rgb(128, 111, 221))
+                setStroke(dp(1), Color.rgb(78, 160, 190))
             }
-            elevation = dp(8).toFloat()
+            elevation = dp(7).toFloat()
             clipToOutline = true
         }
-        val heroTop = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false }
+        val heroTop = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+        }
         val heroCopy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        heroCopy.addView(label("SCRIPT • ASSET • INSTALL", 8f, Color.rgb(220, 211, 255), true).apply { letterSpacing = 0.13f })
-        heroCopy.addView(label("Semua asset.\nSatu tempat.", 27f, Color.WHITE, true).apply {
-            setPadding(0, dp(9), 0, 0); setLineSpacing(dp(1).toFloat(), 1f); letterSpacing = -0.025f
+        heroCopy.addView(label("RYUZA OFFICIAL  /  SCRIPT HUB", 8f, Color.rgb(179, 229, 242), true).apply { letterSpacing = 0.13f })
+        heroCopy.addView(label("Semua script.\nSatu kendali.", 27f, Color.WHITE, true).apply {
+            setPadding(0, dp(9), 0, 0)
+            setLineSpacing(dp(1).toFloat(), 1f)
+            letterSpacing = -0.035f
         })
-        heroCopy.addView(label("Kelola skin dan pasang file dengan lebih praktis.", 10f, Color.rgb(220, 226, 250), false).apply {
-            setPadding(0, dp(8), 0, 0); setLineSpacing(dp(2).toFloat(), 1f); maxLines = 3
+        heroCopy.addView(label("Pilih skin, periksa arsip, lalu pasang dengan alur yang lebih terarah.", 10.5f, Color.rgb(218, 232, 246), false).apply {
+            setPadding(0, dp(9), 0, 0)
+            setLineSpacing(dp(3).toFloat(), 1f)
+            maxLines = 3
         })
         heroTop.addView(heroCopy, LinearLayout.LayoutParams(0, -2, 1f))
-        heroTop.addView(mascotBadge(94, animated = true), LinearLayout.LayoutParams(dp(94), dp(94)).apply { marginStart = dp(7) })
+        heroTop.addView(mascotBadge(82, animated = true), LinearLayout.LayoutParams(dp(82), dp(82)).apply { marginStart = dp(8) })
         hero.addView(heroTop)
 
         val heroActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val startButton = primaryButton("MULAI SCAN  →") {
             selectPage(3)
             if (zipUri == null) chooseZip()
-        }.apply { textSize = 10.5f; minHeight = dp(47) }
-        heroActions.addView(startButton, LinearLayout.LayoutParams(0, dp(47), 1f).apply { marginEnd = dp(6) })
-        registerHomeIdleMotion(startButton, 0L, 1.0f)
+        }.apply { textSize = 10.5f; minHeight = dp(48) }
+        heroActions.addView(startButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(6) })
+        registerHomeIdleMotion(startButton, 0L, 0.75f)
         val catalogButton = makeSecondaryButton("KATALOG") { selectPage(1) }.apply {
-            minHeight = dp(47); textSize = 10f
+            minHeight = dp(48)
+            textSize = 10f
             background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.rgb(54, 66, 124), Color.rgb(35, 61, 100))).apply {
-                cornerRadius = dp(15).toFloat(); setStroke(dp(1), Color.rgb(133, 139, 217))
+                intArrayOf(Color.rgb(36, 75, 119), Color.rgb(30, 57, 96))).apply {
+                cornerRadius = dp(15).toFloat()
+                setStroke(dp(1), Color.rgb(101, 166, 202))
             }
         }
-        heroActions.addView(catalogButton, LinearLayout.LayoutParams(dp(112), dp(47)).apply { marginStart = dp(6) })
-        registerHomeIdleMotion(catalogButton, 260L, 0.85f)
-        hero.addView(heroActions, params(top = 16))
-        val targetLine = label("TARGET INSTALL  •  MOBILE LEGENDS / ASSETS", 8f, Color.rgb(190, 204, 238), true).apply {
-            letterSpacing = 0.045f; setPadding(0, dp(13), 0, 0)
-        }
-        hero.addView(targetLine)
+        heroActions.addView(catalogButton, LinearLayout.LayoutParams(dp(112), dp(48)).apply { marginStart = dp(6) })
+        registerHomeIdleMotion(catalogButton, 260L, 0.65f)
+        hero.addView(heroActions, params(top = 17))
+        hero.addView(label("TARGET  •  MOBILE LEGENDS / ASSETS", 8f, Color.rgb(176, 211, 231), true).apply {
+            letterSpacing = 0.08f
+            setPadding(0, dp(13), 0, 0)
+        })
         content.addView(hero)
 
-        val connectionHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(22), 0, dp(9))
+        val systemHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(22), 0, dp(10))
         }
-        connectionHeader.addView(label("STATUS PERANGKAT", 10f, Color.rgb(222, 228, 249), true))
-        connectionHeader.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        connectionHeader.addView(pill("LIVE", Color.rgb(24, 69, 61), Color.rgb(130, 235, 195)))
-        content.addView(connectionHeader)
+        systemHeader.addView(label("STATUS SISTEM", 10f, Color.rgb(220, 234, 247), true))
+        systemHeader.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        systemHeader.addView(pill("LIVE CHECK", Color.rgb(16, 61, 57), Color.rgb(112, 231, 196)))
+        content.addView(systemHeader)
 
         val statusCard = card().apply {
+            setPadding(dp(15), dp(15), dp(15), dp(14))
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(22, 34, 61), Color.rgb(14, 26, 47))).apply {
-                cornerRadius = dp(21).toFloat(); setStroke(dp(1), Color.rgb(63, 80, 119))
+                intArrayOf(Color.rgb(18, 35, 54), Color.rgb(14, 26, 43))).apply {
+                cornerRadius = dp(22).toFloat()
+                setStroke(dp(1), Color.rgb(48, 78, 101))
             }
         }
         val statusRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val statusIcon = TextView(this).apply {
-            text = "◈"; textSize = 21f; gravity = Gravity.CENTER
-            setTextColor(Color.rgb(181, 163, 255))
-            background = rounded(Color.rgb(49, 45, 94), 13)
+            text = "⌁"
+            textSize = 23f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(112, 225, 235))
+            background = rounded(Color.rgb(20, 58, 73), 15)
             setPadding(dp(9), dp(8), dp(9), dp(8))
         }
-        statusRow.addView(statusIcon)
-        val statusCopy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
-        statusCopy.addView(label("LAYANAN SHIZUKU", 8f, Color.rgb(145, 162, 197), true).apply { letterSpacing = 0.08f })
-        statusText = label("Memeriksa koneksi Shizuku…", 12f, Color.rgb(229, 235, 250), true).apply { setPadding(0, dp(3), 0, 0); maxLines = 2 }
+        statusRow.addView(statusIcon, LinearLayout.LayoutParams(dp(44), dp(44)))
+        val statusCopy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0) }
+        statusCopy.addView(label("KONEKSI SHIZUKU", 8f, Color.rgb(130, 164, 188), true).apply { letterSpacing = 0.10f })
+        statusText = label("Memeriksa koneksi Shizuku…", 12f, Color.rgb(239, 246, 255), true).apply { setPadding(0, dp(4), 0, 0); maxLines = 2 }
         statusCopy.addView(statusText)
         statusRow.addView(statusCopy, LinearLayout.LayoutParams(0, -2, 1f))
         val reconnectChip = TextView(this).apply {
-            text = "↻  HUBUNGKAN ULANG"
+            text = "↻  HUBUNGKAN"
             textSize = 8f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setTextColor(Color.rgb(207, 198, 255))
-            background = rounded(Color.rgb(43, 43, 83), 12).apply {
-                setStroke(dp(1), Color.rgb(104, 94, 166))
-            }
-            setPadding(dp(9), dp(8), dp(9), dp(8))
+            setTextColor(Color.rgb(177, 226, 242))
+            background = rounded(Color.rgb(22, 52, 70), 12).apply { setStroke(dp(1), Color.rgb(59, 125, 153)) }
+            setPadding(dp(10), dp(9), dp(10), dp(9))
             isClickable = true
             isFocusable = true
         }
         reconnectChip.setOnClickListener { tapFeedback(reconnectChip); reconnectExtractor() }
-        registerHomeIdleMotion(reconnectChip, 380L, 0.9f)
         statusRow.addView(reconnectChip)
         statusCard.addView(statusRow)
-        presenceStatusText = label("Firebase: menunggu status online…", 9f, Color.rgb(153, 171, 204), false).apply {
-            setPadding(dp(2), dp(11), 0, 0); maxLines = 2
+        presenceStatusText = label("Firebase: menunggu koneksi…", 9f, Color.rgb(149, 177, 199), false).apply {
+            setPadding(dp(2), dp(11), 0, 0)
+            maxLines = 2
         }
         statusCard.addView(presenceStatusText)
         content.addView(statusCard)
 
-        // Featured repair patch: direct download with progress, ZIP validation and auto-scan/install.
-        val iconPatchCard = LinearLayout(this).apply {
+        val patchCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(15), dp(14), dp(15), dp(14))
+            setPadding(dp(16), dp(15), dp(16), dp(15))
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(34, 48, 84), Color.rgb(23, 37, 66), Color.rgb(28, 48, 71))).apply {
-                cornerRadius = dp(20).toFloat()
-                setStroke(dp(1), Color.rgb(84, 112, 163))
+                intArrayOf(Color.rgb(22, 43, 70), Color.rgb(17, 32, 53))).apply {
+                cornerRadius = dp(22).toFloat()
+                setStroke(dp(1), Color.rgb(61, 104, 144))
             }
             elevation = dp(3).toFloat()
         }
         val patchHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val patchIcon = TextView(this).apply {
-            text = "✦"; textSize = 23f; gravity = Gravity.CENTER
-            setTextColor(Color.rgb(188, 216, 255))
-            background = rounded(Color.rgb(43, 72, 111), 13)
-            setPadding(dp(10), dp(8), dp(10), dp(8))
+            text = "✦"
+            textSize = 21f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(192, 226, 255))
+            background = rounded(Color.rgb(34, 76, 112), 14)
+            setPadding(dp(9), dp(8), dp(9), dp(8))
         }
         patchHeader.addView(patchIcon, LinearLayout.LayoutParams(dp(46), dp(46)))
         val patchText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(11), 0, 0, 0) }
-        patchText.addView(label("PATCH PERBAIKAN GAME", 8f, Color.rgb(164, 202, 255), true).apply { letterSpacing = 0.10f })
-        patchText.addView(label("Fix Ikon Hero & Skill", 15f, Color.WHITE, true).apply { setPadding(0, dp(3), 0, 0) })
+        patchText.addView(label("FEATURED PATCH", 8f, Color.rgb(135, 202, 229), true).apply { letterSpacing = 0.12f })
+        patchText.addView(label("Fix Ikon Hero & Skill", 15f, Color.WHITE, true).apply { setPadding(0, dp(4), 0, 0) })
         patchHeader.addView(patchText, LinearLayout.LayoutParams(0, -2, 1f))
-        patchHeader.addView(pill("PATCH ZIP", Color.rgb(38, 61, 91), Color.rgb(177, 211, 255)))
-        iconPatchCard.addView(patchHeader)
-        iconPatchCard.addView(label(
-            "Unduh patch ikon yang hilang, validasi isi ZIP, lalu arahkan otomatis ke proses pemasangan Mobile Legends.",
-            10f, Color.rgb(185, 200, 227), false
-        ).apply { setPadding(0, dp(10), 0, dp(11)); setLineSpacing(dp(2).toFloat(), 1f) })
+        patchHeader.addView(pill("PATCH ZIP", Color.rgb(22, 58, 81), Color.rgb(153, 221, 244)))
+        patchCard.addView(patchHeader)
+        patchCard.addView(label("Unduh patch, validasi isi arsip, lalu lanjutkan ke proses pemasangan.", 10f, Color.rgb(167, 192, 213), false).apply {
+            setPadding(0, dp(10), 0, dp(11))
+            setLineSpacing(dp(2).toFloat(), 1f)
+        })
         val patchButton = primaryButton("UNDUH & PASANG FIX IKON  ↓") { startHeadIconPatchDownload() }.apply {
-            minHeight = dp(45); textSize = 10f
-            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.rgb(55, 125, 207), Color.rgb(75, 94, 205))).apply { cornerRadius = dp(14).toFloat() }
+            minHeight = dp(46)
+            textSize = 10f
         }
-        iconPatchCard.addView(patchButton)
-        registerHomeIdleMotion(patchButton, 520L, 0.65f)
-        content.addView(iconPatchCard, params(top = 12))
+        patchCard.addView(patchButton)
+        registerHomeIdleMotion(patchButton, 520L, 0.55f)
+        content.addView(patchCard, params(top = 13))
 
-        val metricHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(21), 0, dp(9)) }
-        metricHeader.addView(label("RINGKASAN AKTIVITAS", 10f, Color.rgb(222, 228, 249), true))
+        val metricHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(23), 0, dp(10))
+        }
+        metricHeader.addView(label("RINGKASAN AKTIVITAS", 10f, Color.rgb(220, 234, 247), true))
         content.addView(metricHeader)
         val stats = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val historyCard = homeMetric("✓", "PEMASANGAN", "0", "Berhasil", Color.rgb(112, 226, 187)).also { historyStatText = it.tag as TextView }
+        val historyCard = homeMetric("↗", "PEMASANGAN", "0", "Berhasil", Color.rgb(104, 226, 192)).also { historyStatText = it.tag as TextView }
         val errorCard = homeMetric("!", "KENDALA", "0", "Tercatat", Color.rgb(255, 157, 164)).also { errorStatText = it.tag as TextView }
         stats.addView(historyCard, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
         stats.addView(errorCard, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
         content.addView(stats)
 
-        val quickHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(23), 0, dp(10)) }
+        val quickHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(24), 0, dp(10))
+        }
         val quickTitle = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        quickTitle.addView(label("AKSES CEPAT", 10f, Color.rgb(222, 228, 249), true))
-        quickTitle.addView(label("Pilih fitur untuk melanjutkan", 9f, Color.rgb(137, 154, 189), false).apply { setPadding(0, dp(3), 0, 0) })
+        quickTitle.addView(label("AKSES CEPAT", 10f, Color.rgb(220, 234, 247), true))
+        quickTitle.addView(label("Pintasan fitur Ryuza", 9f, Color.rgb(137, 163, 190), false).apply { setPadding(0, dp(3), 0, 0) })
         quickHeader.addView(quickTitle, LinearLayout.LayoutParams(0, -2, 1f))
-        quickHeader.addView(pill("6 FITUR", Color.rgb(38, 43, 79), Color.rgb(190, 179, 255)))
+        quickHeader.addView(pill("6 MENU", Color.rgb(24, 50, 72), Color.rgb(149, 214, 234)))
         content.addView(quickHeader)
 
         fun addTileRow(left: View, right: View) {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            row.addView(left, LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginEnd = dp(6) })
-            row.addView(right, LinearLayout.LayoutParams(0, dp(112), 1f).apply { marginStart = dp(6) })
-            content.addView(row, params(top = 8))
+            row.addView(left, LinearLayout.LayoutParams(0, dp(116), 1f).apply { marginEnd = dp(6) })
+            row.addView(right, LinearLayout.LayoutParams(0, dp(116), 1f).apply { marginStart = dp(6) })
+            content.addView(row, params(top = 9))
         }
         addTileRow(
-            homeActionTile("▦", "Katalog Skin", "Cari dan pilih replace", Color.rgb(125, 99, 255)) { selectPage(1) },
-            homeActionTile("⇩", "Folder Download", "Pasang ZIP langsung", Color.rgb(57, 153, 222)) { selectPage(2) }
+            homeActionTile("▦", "Katalog Skin", "Cari skin dan replace", Color.rgb(71, 132, 239)) { selectPage(1) },
+            homeActionTile("⇩", "Folder Download", "Pasang ZIP langsung", Color.rgb(45, 178, 205)) { selectPage(2) }
         )
         addTileRow(
-            homeActionTile("⌕", "Scanner ZIP", "Validasi dan ekstrak", Color.rgb(47, 186, 157)) { selectPage(3) },
-            homeActionTile("◷", "Riwayat", "Lihat aktivitas", Color.rgb(206, 143, 83)) { selectPage(4) }
+            homeActionTile("⌕", "Scanner ZIP", "Validasi dan ekstrak", Color.rgb(50, 190, 165)) { selectPage(3) },
+            homeActionTile("◷", "Riwayat", "Lihat aktivitas", Color.rgb(204, 153, 91)) { selectPage(4) }
         )
         addTileRow(
-            homeActionTile("✦", "Komunitas", "Bantuan dan tools", Color.rgb(194, 102, 174)) { selectPage(5) },
-            homeActionTile("⚙", "Pengaturan", "Akun dan koneksi", Color.rgb(121, 139, 184)) { selectPage(6) }
+            homeActionTile("✦", "Komunitas", "Bantuan dan tools", Color.rgb(76, 143, 201)) { selectPage(5) },
+            homeActionTile("⚙", "Pengaturan", "Akun dan koneksi", Color.rgb(108, 143, 181)) { selectPage(6) }
         )
 
-        content.addView(label("RYUZA OFFICIAL  •  NEBULA PREMIUM", 8f, Color.rgb(98, 117, 155), true).apply {
-            gravity = Gravity.CENTER; letterSpacing = 0.10f; setPadding(0, dp(25), 0, dp(8))
+        content.addView(label("RYUZA OFFICIAL  •  CYBER INSTALL EXPERIENCE", 8f, Color.rgb(99, 126, 153), true).apply {
+            gravity = Gravity.CENTER
+            letterSpacing = 0.09f
+            setPadding(0, dp(27), 0, dp(9))
         })
 
         val homeScroll = pageScroll(content)
         homeScroll.post {
-            listOf(brand, edition, hero, connectionHeader, statusCard, metricHeader, stats, quickHeader).forEachIndexed { index, view ->
+            listOf(brand, edition, hero, systemHeader, statusCard, patchCard, metricHeader, stats, quickHeader).forEachIndexed { index, view ->
                 view.alpha = 0f
-                view.translationY = dp(11).toFloat()
+                view.translationY = dp(8).toFloat()
                 view.postDelayed({
-                    if (view.isAttachedToWindow) view.animate().alpha(1f).translationY(0f).setDuration(360L)
-                        .setInterpolator(DecelerateInterpolator()).start()
-                }, 35L + index * 55L)
+                    if (view.isAttachedToWindow) view.animate().alpha(1f).translationY(0f)
+                        .setDuration(260L).setInterpolator(DecelerateInterpolator()).start()
+                }, 25L + index * 38L)
             }
         }
         return homeScroll
@@ -1883,7 +1923,7 @@ class MainActivity : Activity() {
             setPadding(dp(14), dp(13), dp(14), dp(13))
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 intArrayOf(Color.rgb(24, 34, 60), Color.rgb(15, 25, 44))).apply {
-                cornerRadius = dp(20).toFloat(); setStroke(dp(1), Color.rgb(53, 68, 103))
+                cornerRadius = dp(20).toFloat(); setStroke(dp(1), Color.rgb(42, 61, 83))
             }
             elevation = dp(2).toFloat()
         }
@@ -1905,8 +1945,8 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14), dp(12), dp(13), dp(12))
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(25, 36, 63), Color.rgb(14, 25, 45))).apply {
-                cornerRadius = dp(20).toFloat(); setStroke(dp(1), Color.rgb(54, 70, 106))
+                intArrayOf(Color.rgb(20, 32, 50), Color.rgb(15, 26, 43))).apply {
+                cornerRadius = dp(20).toFloat(); setStroke(dp(1), Color.rgb(43, 63, 86))
             }
             elevation = dp(2).toFloat()
             isClickable = true; isFocusable = true
@@ -2043,8 +2083,8 @@ class MainActivity : Activity() {
         }
         listOf("01  PILIH ZIP", "02  PERIKSA", "03  PASANG").forEachIndexed { index, step ->
             val item = pill(step,
-                if (index == 0) Color.rgb(61, 49, 115) else Color.rgb(31, 46, 69),
-                if (index == 0) Color.rgb(217, 207, 255) else Color.rgb(166, 184, 216)
+                if (index == 0) Color.rgb(27, 82, 105) else Color.rgb(24, 42, 61),
+                if (index == 0) Color.rgb(184, 231, 243) else Color.rgb(164, 188, 208)
             ).apply { textSize = 7.2f; setPadding(dp(7), dp(8), dp(7), dp(8)) }
             stepsCard.addView(item, LinearLayout.LayoutParams(0, -2, 1f).apply {
                 marginStart = dp(if (index == 0) 0 else 3); marginEnd = dp(if (index == 2) 0 else 3)
@@ -2087,8 +2127,8 @@ class MainActivity : Activity() {
         progressCard.addView(progressText.apply { setPadding(0, dp(10), 0, dp(10)) })
         progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100; progress = 0
-            progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(151, 112, 255))
-            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(55, 63, 91))
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(62, 190, 214))
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(43, 61, 81))
         }
         progressCard.addView(progressBar, params())
         content.addView(progressCard, params(top = 12))
@@ -2099,38 +2139,55 @@ class MainActivity : Activity() {
         storageCard.addView(storageStatusText.apply { setPadding(0, dp(8), 0, 0) })
         content.addView(storageCard, params(top = 12))
 
-        content.addView(label("FOLDER TUJUAN", 9f, Color.rgb(169, 145, 255), true).apply { setPadding(0, dp(17), 0, dp(5)) })
+        content.addView(label("FOLDER TUJUAN", 9f, Color.rgb(111, 213, 228), true).apply { setPadding(0, dp(17), 0, dp(5)) })
         content.addView(label(destination, 10f, Color.rgb(181, 192, 217), false))
         return pageScroll(content)
     }
 
     private fun createCatalogPage(): View {
-        val content = pageContent().apply { setPadding(dp(16), dp(16), dp(16), dp(30)) }
-        addPageHeader(content, "KOLEKSI ASSET", "Katalog Skin", "Cari hero, pilih replace, lalu buka file pilihanmu.")
+        val content = pageContent().apply { setPadding(dp(18), dp(19), dp(18), dp(34)) }
+        addPageHeader(content, "RYUZA COLLECTION", "Katalog Skin", "Temukan skin, pilih replace, dan lanjutkan unduhan.")
 
         val intro = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(17), dp(15), dp(17), dp(15))
+            setPadding(dp(17), dp(17), dp(17), dp(16))
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(47, 53, 112), Color.rgb(23, 53, 87), Color.rgb(17, 35, 61))).apply {
-                cornerRadius = dp(21).toFloat()
-                setStroke(dp(1), Color.rgb(83, 106, 164))
+                intArrayOf(Color.rgb(25, 72, 99), Color.rgb(26, 54, 90), Color.rgb(28, 42, 72))).apply {
+                cornerRadius = dp(22).toFloat()
+                setStroke(dp(1), Color.rgb(66, 126, 157))
             }
+            elevation = dp(3).toFloat()
         }
-        intro.addView(label("RYUZA COLLECTION  /  MLBB", 8f, Color.rgb(174, 202, 255), true).apply { letterSpacing = 0.12f })
-        intro.addView(label("Temukan skin favoritmu", 18f, Color.WHITE, true).apply { setPadding(0, dp(5), 0, dp(3)) })
-        intro.addView(label("Pencarian cepat • kategori • favorit • riwayat", 10f, Color.rgb(195, 210, 236), false))
-        content.addView(intro, params(top = 13))
+        val introTop = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val introText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        introText.addView(label("SCRIPT LIBRARY  /  MLBB", 8f, Color.rgb(161, 220, 239), true).apply { letterSpacing = 0.13f })
+        introText.addView(label("Pilih koleksi favoritmu", 18f, Color.WHITE, true).apply { setPadding(0, dp(5), 0, dp(3)) })
+        introText.addView(label("Kategori, favorit, dan riwayat dalam satu tempat.", 9.5f, Color.rgb(196, 218, 237), false))
+        introTop.addView(introText, LinearLayout.LayoutParams(0, -2, 1f))
+        introTop.addView(TextView(this).apply {
+            text = "✦"
+            textSize = 27f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(171, 232, 245))
+            background = rounded(Color.rgb(27, 87, 111), 17)
+            setPadding(dp(11), dp(8), dp(11), dp(8))
+        }, LinearLayout.LayoutParams(dp(52), dp(52)))
+        intro.addView(introTop)
+        content.addView(intro, params(top = 15))
 
         val searchCard = card().apply { setPadding(dp(13), dp(13), dp(13), dp(13)) }
         val searchInput = EditText(this).apply {
             hint = "Cari nama hero atau skin…"
             setSingleLine(true)
             textSize = 13f
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.rgb(139, 153, 183))
-            background = rounded(Color.rgb(13, 22, 40), 14).apply { setStroke(dp(1), Color.rgb(55, 71, 102)) }
-            setPadding(dp(13), dp(11), dp(13), dp(11))
+            setTextColor(Color.rgb(241, 247, 255))
+            setHintTextColor(Color.rgb(119, 145, 170))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(10, 20, 34))
+                cornerRadius = dp(15).toFloat()
+                setStroke(dp(1), Color.rgb(48, 75, 99))
+            }
+            setPadding(dp(14), dp(12), dp(14), dp(12))
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) { }
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
@@ -2143,7 +2200,7 @@ class MainActivity : Activity() {
         }
         searchCard.addView(searchInput, params())
         searchInput.setCompoundDrawablesWithIntrinsicBounds(android.R.drawable.ic_menu_search, 0, 0, 0)
-        searchInput.compoundDrawablePadding = dp(9)
+        searchInput.compoundDrawablePadding = dp(10)
 
         val categoryScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -2155,9 +2212,11 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         categoryScroll.addView(catalogCategoryChipContainer, FrameLayout.LayoutParams(-2, -2))
-        searchCard.addView(categoryScroll, params(top = 11))
+        searchCard.addView(categoryScroll, params(top = 13))
         renderCatalogCategoryChips()
 
+        val filterRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        filterRow.addView(label("TAMPILKAN", 8f, Color.rgb(132, 160, 184), true), LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(10) })
         val viewModes = listOf("Semua skin", "★ Favorit", "◷ Riwayat dilihat")
         val viewSpinner = Spinner(this)
         viewSpinner.adapter = spinnerAdapter(viewModes)
@@ -2169,23 +2228,22 @@ class MainActivity : Activity() {
                 renderCatalogList()
             }
         }
-        searchCard.addView(viewSpinner, params(top = 9))
-        val countView = label("Memuat katalog…", 10f, Color.rgb(159, 174, 205), true).apply {
-            setPadding(dp(2), dp(10), 0, 0)
+        filterRow.addView(viewSpinner, LinearLayout.LayoutParams(0, -2, 1f))
+        searchCard.addView(filterRow, params(top = 11))
+        catalogCountText = label("Memuat katalog…", 9f, Color.rgb(142, 166, 190), true).apply {
+            setPadding(dp(2), dp(11), 0, dp(1))
         }
-        catalogCountText = countView
-        searchCard.addView(countView)
-        content.addView(searchCard, params(top = 12))
+        searchCard.addView(catalogCountText)
+        content.addView(searchCard, params(top = 13))
 
         val listView = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         catalogListContainer = listView
         content.addView(listView, params(top = 12))
-        val loadMore = primaryButton("MUAT LEBIH BANYAK") { catalogVisibleLimit += 24; renderCatalogList() }
-        catalogLoadMoreButton = loadMore
-        content.addView(loadMore, params(top = 10))
-        content.addView(label("Pilih kartu untuk menentukan replace yang ingin diunduh.", 9f, Color.rgb(128, 145, 176), false).apply {
+        catalogLoadMoreButton = primaryButton("MUAT LEBIH BANYAK") { catalogVisibleLimit += 24; renderCatalogList() }
+        content.addView(catalogLoadMoreButton, params(top = 12))
+        content.addView(label("Pilih kartu skin untuk membuka daftar replace yang tersedia.", 9f, Color.rgb(119, 146, 172), false).apply {
             setPadding(dp(2), dp(12), 0, 0)
-        }, params(top = 6))
+        }, params(top = 5))
         return pageScroll(content)
     }
 
@@ -2202,9 +2260,9 @@ class MainActivity : Activity() {
                 setPadding(dp(13), dp(9), dp(13), dp(9))
                 setTextColor(if (selected) Color.WHITE else Color.rgb(177, 191, 217))
                 background = if (selected) GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                    intArrayOf(Color.rgb(93, 76, 184), Color.rgb(49, 97, 151))).apply {
+                    intArrayOf(Color.rgb(37, 114, 145), Color.rgb(40, 76, 119))).apply {
                     cornerRadius = dp(20).toFloat()
-                    setStroke(dp(1), Color.rgb(153, 139, 235))
+                    setStroke(dp(1), Color.rgb(84, 159, 188))
                 } else rounded(Color.rgb(27, 39, 63), 20).apply { setStroke(dp(1), Color.rgb(53, 69, 99)) }
                 isClickable = true
                 isFocusable = true
@@ -2558,7 +2616,7 @@ class MainActivity : Activity() {
         top.addView(poster, LinearLayout.LayoutParams(dp(104), dp(128)))
         loadCatalogImage(skin.image, poster)
         val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(2), 0, 0) }
-        info.addView(pill(catalogCategoryOf(skin).uppercase(Locale.ROOT), Color.rgb(48, 39, 82), Color.rgb(190, 170, 255)))
+        info.addView(pill(catalogCategoryOf(skin).uppercase(Locale.ROOT), Color.rgb(21, 50, 66), Color.rgb(149, 218, 233)))
         info.addView(label(skin.title, 14f, Color.WHITE, true).apply { setPadding(0, dp(7), 0, dp(6)) })
         info.addView(label("${skin.options.size} pilihan replace", 10f, Color.rgb(159, 174, 204), false))
         val selected = selectedCatalogOption(skin)
@@ -2606,7 +2664,7 @@ class MainActivity : Activity() {
         }
         replaceHeading.addView(label("PILIH REPLACE", 9f, Color.rgb(177, 188, 218), true))
         val optionCount = label("${selectedIndex + 1} / ${skin.options.size}", 8f, Color.rgb(160, 171, 205), true).apply {
-            background = rounded(Color.rgb(35, 43, 69), 20)
+            background = rounded(Color.rgb(25, 42, 60), 20)
             setPadding(dp(9), dp(5), dp(9), dp(5))
         }
         replaceHeading.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
@@ -2618,9 +2676,9 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(13), dp(12), dp(13), dp(12))
             background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.rgb(45, 42, 91), Color.rgb(24, 48, 78))).apply {
+                intArrayOf(Color.rgb(24, 55, 73), Color.rgb(19, 44, 65))).apply {
                 cornerRadius = dp(17).toFloat()
-                setStroke(dp(1), Color.rgb(105, 103, 183))
+                setStroke(dp(1), Color.rgb(58, 123, 151))
             }
             isClickable = true
             isFocusable = true
@@ -2628,7 +2686,7 @@ class MainActivity : Activity() {
         }
         val selectedAccent = View(this).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.rgb(164, 126, 255), Color.rgb(86, 164, 255))).apply {
+                intArrayOf(Color.rgb(76, 192, 218), Color.rgb(69, 137, 244))).apply {
                 cornerRadius = dp(3).toFloat()
             }
         }
@@ -2645,7 +2703,7 @@ class MainActivity : Activity() {
         }
         selectedTextGroup.addView(selectedReplaceName)
         selectedReplacePanel.addView(selectedTextGroup, LinearLayout.LayoutParams(0, -2, 1f))
-        val selectedReplaceArrow = label("⌄", 25f, Color.rgb(194, 185, 255), true).apply { gravity = Gravity.CENTER }
+        val selectedReplaceArrow = label("⌄", 25f, Color.rgb(150, 224, 238), true).apply { gravity = Gravity.CENTER }
         selectedReplacePanel.addView(selectedReplaceArrow, LinearLayout.LayoutParams(dp(28), dp(36)))
         outer.addView(selectedReplacePanel, params())
 
@@ -2698,7 +2756,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(18), dp(18), dp(15))
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(22, 29, 52), Color.rgb(14, 25, 45))).apply {
+                intArrayOf(Color.rgb(22, 29, 52), Color.rgb(15, 26, 43))).apply {
                 cornerRadius = dp(25).toFloat()
                 setStroke(dp(1), Color.rgb(74, 83, 132))
             }
@@ -2716,7 +2774,7 @@ class MainActivity : Activity() {
 
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val headerText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        headerText.addView(label("PILIH REPLACE", 9f, Color.rgb(173, 158, 255), true))
+        headerText.addView(label("PILIH REPLACE", 9f, Color.rgb(139, 220, 235), true))
         headerText.addView(label(skin.title, 17f, Color.WHITE, true).apply { setPadding(0, dp(4), 0, 0); maxLines = 2 })
         header.addView(headerText, LinearLayout.LayoutParams(0, -2, 1f))
         val closeButton = TextView(this).apply {
@@ -2747,7 +2805,7 @@ class MainActivity : Activity() {
                 setPadding(dp(12), dp(10), dp(12), dp(10))
                 background = if (isSelected) GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
                     intArrayOf(Color.rgb(62, 53, 105), Color.rgb(34, 57, 87))).apply {
-                    cornerRadius = dp(15).toFloat(); setStroke(dp(1), Color.rgb(143, 119, 255))
+                    cornerRadius = dp(15).toFloat(); setStroke(dp(1), Color.rgb(86, 151, 235))
                 } else rounded(Color.rgb(27, 39, 61), 15).apply { setStroke(dp(1), Color.rgb(48, 63, 91)) }
                 isClickable = true
                 isFocusable = true
@@ -2756,7 +2814,7 @@ class MainActivity : Activity() {
                 text = (index + 1).toString().padStart(2, '0')
                 textSize = 10f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
                 setTextColor(if (isSelected) Color.WHITE else Color.rgb(155, 171, 202))
-                background = rounded(if (isSelected) Color.rgb(112, 91, 201) else Color.rgb(42, 55, 80), 10)
+                background = rounded(if (isSelected) Color.rgb(44, 121, 155) else Color.rgb(42, 55, 80), 10)
                 setPadding(dp(9), dp(8), dp(9), dp(8))
             }
             optionRow.addView(number)
@@ -2822,7 +2880,7 @@ class MainActivity : Activity() {
         maxLines = 1
         typeface = Typeface.DEFAULT_BOLD
         setTextColor(if (selected) Color.rgb(255, 217, 125) else Color.rgb(195, 207, 229))
-        background = rounded(if (selected) Color.rgb(70, 58, 37) else Color.rgb(35, 45, 70), 10)
+        background = rounded(if (selected) Color.rgb(66, 56, 34) else Color.rgb(29, 44, 63), 10)
         setPadding(dp(3), dp(7), dp(3), dp(7))
         setOnClickListener { tapFeedback(this); action() }
     }
@@ -2957,7 +3015,7 @@ class MainActivity : Activity() {
                     connectTimeout = 25_000
                     readTimeout = 90_000
                     requestMethod = "GET"
-                    setRequestProperty("User-Agent", "RyuzaOfficialScript-Android/2.5.7")
+                    setRequestProperty("User-Agent", "RyuzaOfficialScript-Android/2.5.8")
                     setRequestProperty("Accept", "application/octet-stream")
                     setRequestProperty("Accept-Encoding", "identity")
                 }
@@ -3031,62 +3089,76 @@ class MainActivity : Activity() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(22), dp(22), dp(22), dp(20))
+            setPadding(dp(20), dp(18), dp(20), dp(18))
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(28, 36, 65), Color.rgb(14, 20, 39))).apply {
-                cornerRadius = dp(27).toFloat()
-                setStroke(dp(1), Color.rgb(83, 105, 160))
+                intArrayOf(Color.rgb(16, 35, 53), Color.rgb(11, 23, 39), Color.rgb(18, 28, 48))).apply {
+                cornerRadius = dp(28).toFloat()
+                setStroke(dp(1), Color.rgb(54, 125, 157))
             }
-            elevation = dp(16).toFloat()
+            elevation = dp(18).toFloat()
         }
+        val topLine = View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.rgb(61, 211, 220), Color.rgb(94, 132, 245), Color.TRANSPARENT))
+        }
+        panel.addView(topLine, LinearLayout.LayoutParams(dp(84), dp(3)).apply { bottomMargin = dp(12) })
+        panel.addView(pill("RYUZA PATCH CENTER", Color.rgb(18, 55, 72), Color.rgb(139, 225, 240)))
         val icon = ImageView(this).apply {
             setImageResource(R.drawable.anim_loading_blue)
             scaleType = ImageView.ScaleType.FIT_CENTER
             background = ColorDrawable(Color.TRANSPARENT)
             contentDescription = "Mengunduh patch ikon hero dan skill"
         }
-        panel.addView(icon, LinearLayout.LayoutParams(-1, dp(118)).apply { bottomMargin = dp(5) })
-        panel.addView(label("RYUZA PATCH CENTER", 9f, Color.rgb(163, 199, 255), true).apply {
-            gravity = Gravity.CENTER; letterSpacing = 0.13f; setPadding(0, dp(6), 0, dp(5))
-        })
-        panel.addView(label("Mengunduh Fix Ikon", 19f, Color.WHITE, true).apply { gravity = Gravity.CENTER })
-        val status = label("Menghubungkan ke GitHub Release…", 10f, Color.rgb(173, 190, 220), false).apply {
-            gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(14))
+        panel.addView(icon, LinearLayout.LayoutParams(-1, dp(112)).apply { topMargin = dp(5); bottomMargin = dp(3) })
+        panel.addView(label("Mengunduh Fix Ikon", 20f, Color.rgb(247, 251, 255), true).apply { gravity = Gravity.CENTER })
+        val status = label("Menghubungkan ke GitHub Release…", 10.5f, Color.rgb(162, 188, 210), false).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(5), 0, dp(14))
         }
         panel.addView(status)
         val track = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(13), dp(12), dp(13), dp(12))
-            background = rounded(Color.rgb(34, 44, 72), 16)
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            background = rounded(Color.rgb(17, 35, 53), 17).apply { setStroke(dp(1), Color.rgb(43, 75, 98)) }
         }
-        val percent = label("0%", 25f, Color.WHITE, true)
-        track.addView(percent)
+        val percentRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val percent = label("0%", 29f, Color.rgb(245, 251, 255), true)
+        percentRow.addView(percent, LinearLayout.LayoutParams(0, -2, 1f))
+        percentRow.addView(label("DOWNLOAD", 8f, Color.rgb(131, 180, 204), true).apply { letterSpacing = 0.12f })
+        track.addView(percentRow)
         val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             isIndeterminate = true
             progress = 0
-            progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(129, 163, 255))
-            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(66, 77, 106))
+            val backgroundTrack = GradientDrawable().apply { setColor(Color.rgb(37, 57, 77)); cornerRadius = dp(12).toFloat() }
+            val fill = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.rgb(48, 193, 212), Color.rgb(75, 133, 242))).apply { cornerRadius = dp(12).toFloat() }
+            progressDrawable = LayerDrawable(arrayOf(backgroundTrack, ClipDrawable(fill, Gravity.START, ClipDrawable.HORIZONTAL))).apply {
+                setId(0, android.R.id.background)
+                setId(1, android.R.id.progress)
+            }
         }
-        track.addView(bar, LinearLayout.LayoutParams(-1, dp(7)).apply { topMargin = dp(10); bottomMargin = dp(9) })
-        val detail = label("Menunggu data unduhan…", 9f, Color.rgb(179, 191, 216), false)
+        track.addView(bar, LinearLayout.LayoutParams(-1, dp(8)).apply { topMargin = dp(11); bottomMargin = dp(9) })
+        val detail = label("Menunggu data unduhan…", 9.5f, Color.rgb(155, 181, 203), false)
         track.addView(detail)
         panel.addView(track)
-        panel.addView(label("Jangan tutup aplikasi sampai proses unduh selesai.", 9f, Color.rgb(139, 155, 187), false).apply {
-            gravity = Gravity.CENTER; setPadding(0, dp(13), 0, 0)
+        panel.addView(label("File akan divalidasi sebelum proses pemasangan dibuka.", 9f, Color.rgb(121, 151, 174), false).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(13), 0, 0)
         })
         dialog.setContentView(panel)
-        presentPremiumDialog(dialog, panel, widthDp = 360, dimAmount = 0.76f, animate = false)
+        presentPremiumDialog(dialog, panel, widthDp = 380, dimAmount = 0.80f, animate = false)
         patchProgressDialog = dialog
         patchProgressBar = bar
         patchProgressPercent = percent
         patchProgressStatus = status
         patchProgressDetail = detail
-        panel.alpha = 0.94f
-        panel.scaleX = 0.97f
-        panel.scaleY = 0.97f
-        panel.animate().alpha(1f).scaleX(1f).scaleY(1f)
-            .setDuration(220L).setInterpolator(DecelerateInterpolator()).start()
+        panel.alpha = 0f
+        panel.scaleX = 0.96f
+        panel.scaleY = 0.96f
+        panel.translationY = dp(12).toFloat()
+        panel.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+            .setDuration(275L).setInterpolator(DecelerateInterpolator()).start()
     }
 
     private fun updatePatchDownloadProgress(downloaded: Long, total: Long) {
@@ -3176,7 +3248,7 @@ class MainActivity : Activity() {
         var chooserDialog: AlertDialog? = null
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(20), dp(20), dp(18))
-            background = rounded(Color.rgb(18, 26, 45), 22)
+            background = rounded(Color.rgb(18, 30, 47), 22)
         }
         panel.addView(label("RYUZA OFFICIAL  /  DOWNLOAD", 9f, Color.rgb(166, 177, 215), true))
         panel.addView(label("Pilih akses file", 20f, Color.WHITE, true).apply { setPadding(0, dp(7), 0, dp(5)) })
@@ -3228,7 +3300,7 @@ class MainActivity : Activity() {
     private fun showVipOrderDialog(prefillSkin: String) {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(19), dp(19), dp(19), dp(17))
-            background = rounded(Color.rgb(18, 26, 45), 22)
+            background = rounded(Color.rgb(18, 30, 47), 22)
         }
         panel.addView(label("RYUZA OFFICIAL  •  VIP ACCESS", 9f, Color.rgb(174, 177, 235), true))
         panel.addView(label("Paket Script VIP", 21f, Color.WHITE, true).apply { setPadding(0, dp(6), 0, dp(4)) })
@@ -3304,9 +3376,9 @@ class MainActivity : Activity() {
 
         val accountCard = card().apply {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(47, 43, 103), Color.rgb(24, 43, 73))).apply {
+                intArrayOf(Color.rgb(22, 51, 73), Color.rgb(24, 43, 73))).apply {
                 cornerRadius = dp(22).toFloat()
-                setStroke(dp(1), Color.rgb(101, 98, 171))
+                setStroke(dp(1), Color.rgb(61, 127, 157))
             }
         }
         val accountHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -3337,12 +3409,12 @@ class MainActivity : Activity() {
         val hapticRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val hapticLabel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         hapticLabel.addView(label("Getaran tombol", 13f, Color.WHITE, true))
-        hapticLabel.addView(label("Respons ringan saat tombol disentuh", 10f, Color.rgb(151, 165, 197), false))
+        hapticLabel.addView(label("Respons ringan saat tombol disentuh", 10f, Color.rgb(151, 172, 195), false))
         hapticRow.addView(hapticLabel, LinearLayout.LayoutParams(0, -2, 1f))
         val hapticSwitch = Switch(this).apply {
             isChecked = prefs.getBoolean("haptic_enabled", true)
-            thumbTintList = android.content.res.ColorStateList.valueOf(Color.rgb(218, 207, 255))
-            trackTintList = android.content.res.ColorStateList.valueOf(Color.rgb(100, 79, 172))
+            thumbTintList = android.content.res.ColorStateList.valueOf(Color.rgb(203, 239, 248))
+            trackTintList = android.content.res.ColorStateList.valueOf(Color.rgb(43, 119, 151))
             setOnCheckedChangeListener { button, checked ->
                 prefs.edit().putBoolean("haptic_enabled", checked).apply()
                 if (checked) tapFeedback(button)
@@ -3361,7 +3433,7 @@ class MainActivity : Activity() {
         val storageCard = card()
         storageCard.addView(sectionTitle("LOKASI ASSET"))
         storageCard.addView(label(destination, 10f, Color.WHITE, false).apply { setPadding(0, dp(9), 0, dp(7)) })
-        storageCard.addView(label("Ruang tersedia diperiksa sebelum pemasangan.", 10f, Color.rgb(151, 165, 197), false))
+        storageCard.addView(label("Ruang tersedia diperiksa sebelum pemasangan.", 10f, Color.rgb(151, 172, 195), false))
         content.addView(storageCard, params(top = 12))
 
         val supportCard = card()
@@ -3377,32 +3449,27 @@ class MainActivity : Activity() {
 
     private fun createBottomNavigation(): View {
         val host = FrameLayout(this).apply {
-            setBackgroundColor(Color.rgb(8, 11, 25))
-            setPadding(dp(10), dp(5), dp(10), dp(9))
+            setBackgroundColor(Color.rgb(7, 12, 22))
+            setPadding(dp(12), dp(5), dp(12), dp(9))
         }
-        val scroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            overScrollMode = View.OVER_SCROLL_NEVER
-            isFillViewport = true
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(24, 29, 56), Color.rgb(12, 22, 40))).apply {
-                cornerRadius = dp(23).toFloat()
-                setStroke(dp(1), Color.rgb(65, 70, 118))
-            }
-            elevation = dp(9).toFloat()
-        }
-        navigationScroll = scroll
-        val bar = LinearLayout(this).apply {
+        val dock = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(6), dp(6), dp(6), dp(6))
+            setPadding(dp(5), dp(6), dp(5), dp(6))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(18, 30, 47), Color.rgb(11, 21, 36))).apply {
+                cornerRadius = dp(23).toFloat()
+                setStroke(dp(1), Color.rgb(43, 66, 88))
+            }
+            elevation = dp(10).toFloat()
         }
+        navigationScroll = null
         val items = listOf(
             R.drawable.ic_nav_home to "HOME",
             R.drawable.ic_nav_catalog to "SKIN",
             R.drawable.ic_nav_download to "ZIP",
             R.drawable.ic_nav_scan to "SCAN",
-            R.drawable.ic_nav_history to "RIWAYAT",
+            R.drawable.ic_nav_history to "LOG",
             R.drawable.ic_nav_community to "INFO",
             R.drawable.ic_nav_settings to "SET"
         )
@@ -3410,32 +3477,32 @@ class MainActivity : Activity() {
             val item = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                setPadding(dp(2), dp(5), dp(2), dp(5))
+                setPadding(dp(1), dp(5), dp(1), dp(5))
                 isClickable = true
                 isFocusable = true
-                background = rounded(Color.TRANSPARENT, 16)
+                background = rounded(Color.TRANSPARENT, 15)
                 setOnClickListener { tapFeedback(this); selectPage(index) }
             }
             val icon = ImageView(this).apply {
                 setImageResource(pair.first)
-                imageTintList = android.content.res.ColorStateList.valueOf(Color.rgb(145, 157, 187))
+                imageTintList = android.content.res.ColorStateList.valueOf(Color.rgb(126, 151, 176))
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 contentDescription = pair.second
             }
-            item.addView(icon, LinearLayout.LayoutParams(dp(22), dp(22)))
-            item.addView(label(pair.second, 7.2f, Color.rgb(145, 157, 187), true).apply {
+            item.addView(icon, LinearLayout.LayoutParams(dp(21), dp(21)))
+            item.addView(label(pair.second, 6.8f, Color.rgb(126, 151, 176), true).apply {
                 gravity = Gravity.CENTER
                 setPadding(0, dp(4), 0, 0)
-                letterSpacing = 0.04f
+                letterSpacing = 0.025f
                 maxLines = 1
             })
-            bar.addView(item, LinearLayout.LayoutParams(0, dp(58), 1f).apply {
-                marginStart = dp(1); marginEnd = dp(1)
+            dock.addView(item, LinearLayout.LayoutParams(0, dp(57), 1f).apply {
+                marginStart = dp(1)
+                marginEnd = dp(1)
             })
             navItems.add(item)
         }
-        scroll.addView(bar, FrameLayout.LayoutParams(-1, -2))
-        host.addView(scroll, FrameLayout.LayoutParams(-1, dp(68), Gravity.CENTER))
+        host.addView(dock, FrameLayout.LayoutParams(-1, dp(69), Gravity.CENTER))
         return host
     }
 
@@ -3482,25 +3549,20 @@ class MainActivity : Activity() {
         navItems.forEachIndexed { index, item ->
             val selected = index == selectedPage
             item.background = if (selected) GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(91, 67, 178), Color.rgb(39, 87, 139))).apply {
-                cornerRadius = dp(16).toFloat()
-                setStroke(dp(1), Color.rgb(151, 132, 244))
-            } else rounded(Color.TRANSPARENT, 16)
-            item.animate().scaleX(if (selected) 1.035f else 1f).scaleY(if (selected) 1.035f else 1f)
-                .alpha(if (selected) 1f else 0.82f)
-                .setDuration(190L).setInterpolator(DecelerateInterpolator()).start()
+                intArrayOf(Color.rgb(28, 112, 137), Color.rgb(43, 79, 139))).apply {
+                cornerRadius = dp(15).toFloat()
+                setStroke(dp(1), Color.rgb(87, 184, 203))
+            } else rounded(Color.TRANSPARENT, 15)
+            item.animate().cancel()
+            item.animate().scaleX(if (selected) 1.025f else 1f).scaleY(if (selected) 1.025f else 1f)
+                .alpha(if (selected) 1f else 0.78f)
+                .setDuration(150L).setInterpolator(DecelerateInterpolator()).start()
             val icon = item.getChildAt(0) as? ImageView
             val caption = item.getChildAt(1) as? TextView
             icon?.imageTintList = android.content.res.ColorStateList.valueOf(
-                if (selected) Color.WHITE else Color.rgb(132, 148, 179)
+                if (selected) Color.rgb(240, 253, 255) else Color.rgb(126, 151, 176)
             )
-            caption?.setTextColor(if (selected) Color.rgb(231, 224, 255) else Color.rgb(132, 148, 179))
-        }
-        navigationScroll?.post {
-            navItems.getOrNull(selectedPage)?.let { item ->
-                val target = (item.left + item.width / 2 - (navigationScroll?.width ?: 0) / 2).coerceAtLeast(0)
-                navigationScroll?.smoothScrollTo(target, 0)
-            }
+            caption?.setTextColor(if (selected) Color.rgb(225, 247, 251) else Color.rgb(126, 151, 176))
         }
     }
 
@@ -3598,7 +3660,7 @@ class MainActivity : Activity() {
             }
             val check = CheckBox(this).apply {
                 text = "$name  •  $count file${if (bytes > 0) "  •  ${formatBytes(bytes)}" else ""}"
-                textSize = 12f; setTextColor(Color.WHITE); buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(157, 135, 255))
+                textSize = 12f; setTextColor(Color.WHITE); buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(95, 177, 217))
                 isChecked = true
                 setOnCheckedChangeListener { button, checked ->
                     tapFeedback(button)
@@ -3705,7 +3767,7 @@ class MainActivity : Activity() {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 intArrayOf(Color.rgb(24, 29, 52), Color.rgb(14, 19, 37))).apply {
                 cornerRadius = dp(27).toFloat()
-                setStroke(dp(1), Color.rgb(83, 70, 137))
+                setStroke(dp(1), Color.rgb(57, 113, 143))
             }
             elevation = dp(16).toFloat()
         }
@@ -3715,12 +3777,12 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         val titleBlock = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        titleBlock.addView(label("TINJAUAN PEMASANGAN", 9f, Color.rgb(184, 159, 255), true).apply { letterSpacing = 0.13f })
+        titleBlock.addView(label("TINJAUAN PEMASANGAN", 9f, Color.rgb(111, 217, 229), true).apply { letterSpacing = 0.13f })
         titleBlock.addView(label("Konfirmasi pemasangan", 21f, Color.WHITE, true).apply { setPadding(0, dp(3), 0, 0) })
         header.addView(titleBlock, LinearLayout.LayoutParams(0, -2, 1f))
         val close = TextView(this).apply {
             text = "×"; textSize = 26f; gravity = Gravity.CENTER
-            setTextColor(Color.rgb(211, 216, 238)); background = rounded(Color.rgb(41, 47, 72), 22)
+            setTextColor(Color.rgb(211, 216, 238)); background = rounded(Color.rgb(25, 43, 60), 22)
             isClickable = true; isFocusable = true
             setOnClickListener { tapFeedback(this); dialog.dismiss() }
         }
@@ -3731,8 +3793,8 @@ class MainActivity : Activity() {
         val selectedChip = TextView(this).apply {
             text = "FOLDER TERPILIH   $selectedLabel"
             textSize = 10f; typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(218, 207, 255)); setPadding(dp(11), dp(10), dp(11), dp(10))
-            background = rounded(Color.rgb(48, 39, 88), 13)
+            setTextColor(Color.rgb(203, 239, 248)); setPadding(dp(11), dp(10), dp(11), dp(10))
+            background = rounded(Color.rgb(21, 50, 67), 13)
         }
         panel.addView(selectedChip, params(top = 13))
 
@@ -3741,13 +3803,13 @@ class MainActivity : Activity() {
             return LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(11), dp(12), dp(8), dp(11))
-                background = rounded(Color.rgb(31, 39, 66), 15)
-                addView(label(title, 9f, Color.rgb(153, 166, 198), true))
+                background = rounded(Color.rgb(21, 37, 55), 15)
+                addView(label(title, 9f, Color.rgb(145, 171, 193), true))
                 addView(label(value, 17f, accent, true).apply { setPadding(0, dp(5), 0, 0) })
             }
         }
         metrics.addView(metric("TOTAL FILE", files.toString(), Color.WHITE), LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(5) })
-        metrics.addView(metric("UKURAN", formatBytes(required), Color.rgb(190, 169, 255)), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
+        metrics.addView(metric("UKURAN", formatBytes(required), Color.rgb(148, 220, 236)), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
         metrics.addView(metric("KONFLIK", conflicts.toString(), if (conflicts > 0) Color.rgb(255, 190, 132) else Color.rgb(103, 224, 177)), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(5) })
         panel.addView(metrics, params(top = 11))
 
@@ -3798,7 +3860,7 @@ class MainActivity : Activity() {
             if (storageOkay) Color.rgb(145, 255, 211) else Color.rgb(255, 193, 161)))
         body.addView(storageCard)
 
-        body.addView(label("FILE YANG AKAN DIPASANG", 9f, Color.rgb(184, 159, 255), true).apply {
+        body.addView(label("FILE YANG AKAN DIPASANG", 9f, Color.rgb(111, 217, 229), true).apply {
             letterSpacing = 0.1f; setPadding(0, dp(15), 0, dp(7))
         })
         val pathCard = LinearLayout(this).apply {
@@ -3811,7 +3873,7 @@ class MainActivity : Activity() {
         } else {
             for (i in 0 until minOf(paths.length(), 10)) {
                 val pathRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-                pathRow.addView(label("↳", 13f, Color.rgb(166, 137, 255), true).apply { setPadding(0, 0, dp(8), 0) })
+                pathRow.addView(label("↳", 13f, Color.rgb(98, 173, 224), true).apply { setPadding(0, 0, dp(8), 0) })
                 pathRow.addView(label(paths.optString(i), 10f, Color.rgb(218, 225, 244), false), LinearLayout.LayoutParams(0, -2, 1f))
                 pathCard.addView(pathRow, params(top = 5))
             }
@@ -3831,7 +3893,7 @@ class MainActivity : Activity() {
             if (conflicts > 5) conflictCard.addView(label("+ ${conflicts - 5} konflik lainnya", 10f, Color.rgb(220, 173, 149), true).apply { setPadding(0, dp(5), 0, dp(5)) })
             body.addView(conflictCard)
         }
-        body.addView(label("LOKASI PEMASANGAN", 9f, Color.rgb(184, 159, 255), true).apply { setPadding(0, dp(14), 0, dp(6)) })
+        body.addView(label("LOKASI PEMASANGAN", 9f, Color.rgb(111, 217, 229), true).apply { setPadding(0, dp(14), 0, dp(6)) })
         body.addView(label(destination, 10f, Color.rgb(167, 181, 210), false))
         scroll.addView(body)
         panel.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -3881,7 +3943,7 @@ class MainActivity : Activity() {
             text = value; textSize = 10f; isAllCaps = false; typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
             background = if (primary) GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.rgb(111, 88, 246), Color.rgb(158, 82, 225))).apply { cornerRadius = dp(14).toFloat() }
+                intArrayOf(Color.rgb(48, 190, 208), Color.rgb(92, 112, 246))).apply { cornerRadius = dp(14).toFloat() }
             else GradientDrawable().apply {
                 setColor(Color.rgb(42, 49, 75)); cornerRadius = dp(14).toFloat()
                 setStroke(dp(1), Color.rgb(82, 91, 127))
@@ -3963,80 +4025,90 @@ class MainActivity : Activity() {
         stopProgressIllustrationAnimation()
         progressDialog?.dismiss()
         val dialog = Dialog(this)
-        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.setCancelable(false)
 
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(23), dp(23), dp(23), dp(22))
+            setPadding(dp(20), dp(19), dp(20), dp(18))
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(15, 34, 58), Color.rgb(12, 19, 39), Color.rgb(22, 22, 50))).apply {
-                cornerRadius = dp(27).toFloat()
-                setStroke(dp(1), Color.rgb(57, 153, 190))
+                intArrayOf(Color.rgb(15, 32, 49), Color.rgb(10, 21, 36), Color.rgb(17, 25, 48))).apply {
+                cornerRadius = dp(28).toFloat()
+                setStroke(dp(1), Color.rgb(56, 134, 164))
             }
-            elevation = dp(16).toFloat()
+            elevation = dp(18).toFloat()
         }
+        val topLine = View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.rgb(58, 214, 220), Color.rgb(102, 132, 255), Color.TRANSPARENT))
+        }
+        panel.addView(topLine, LinearLayout.LayoutParams(dp(86), dp(3)).apply { bottomMargin = dp(13) })
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        header.addView(pill("CYBER INSTALL CORE", Color.rgb(18, 58, 74), Color.rgb(125, 226, 237)))
+        header.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        header.addView(pill("LIVE", Color.rgb(18, 61, 53), Color.rgb(116, 233, 194)))
+        panel.addView(header)
+
         val illustration = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
-            setImageResource(R.drawable.anim_loading_red)
+            setImageResource(R.drawable.anim_loading_blue)
             background = ColorDrawable(Color.TRANSPARENT)
             clipToOutline = false
-            contentDescription = "Animasi proses ekstraksi Ryuza"
+            contentDescription = "Animasi pemasangan Ryuza"
             alpha = 1f
             setLayerType(View.LAYER_TYPE_HARDWARE, null)
         }
-        panel.addView(illustration, LinearLayout.LayoutParams(-1, dp(166)).apply {
-            bottomMargin = dp(7)
+        panel.addView(illustration, LinearLayout.LayoutParams(-1, dp(132)).apply {
+            topMargin = dp(5)
+            bottomMargin = dp(3)
         })
-        panel.addView(label("RYUZA // CYBER INSTALL CORE", 9f, Color.rgb(112, 224, 255), true).apply {
-            gravity = Gravity.CENTER; letterSpacing = 0.16f; setPadding(0, dp(14), 0, dp(5))
+        panel.addView(label("Memasang Script", 21f, Color.rgb(246, 250, 255), true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(2), 0, dp(3))
         })
-        panel.addView(label("Memasang Script", 20f, Color.WHITE, true).apply { gravity = Gravity.CENTER })
-        val status = label("Membangun koneksi aman ke Shizuku…", 11f, Color.rgb(165, 190, 218), false).apply {
-            gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(17))
+        val status = label("Menyiapkan layanan Shizuku…", 10.5f, Color.rgb(164, 190, 211), false).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(3), dp(4), dp(3), dp(15))
         }
         panel.addView(status)
 
         val progressTrack = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(13), dp(13), dp(13), dp(13))
-            background = rounded(Color.rgb(35, 42, 70), 17)
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(17, 34, 52))
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.rgb(42, 76, 99))
+            }
         }
         val percentRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val percent = label("0%", 27f, Color.WHITE, true)
+        val percent = label("0%", 30f, Color.rgb(242, 250, 255), true)
         percentRow.addView(percent, LinearLayout.LayoutParams(0, -2, 1f))
-        percentRow.addView(pill("LIVE", Color.rgb(39, 68, 73), Color.rgb(124, 237, 202)))
+        percentRow.addView(label("PROGRESS", 8f, Color.rgb(125, 174, 199), true).apply { letterSpacing = 0.12f })
         progressTrack.addView(percentRow)
         val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100; progress = 0
-            val track = GradientDrawable().apply {
-                setColor(Color.rgb(66, 71, 100))
-                cornerRadius = dp(12).toFloat()
-            }
+            max = 100
+            progress = 0
+            val track = GradientDrawable().apply { setColor(Color.rgb(37, 57, 77)); cornerRadius = dp(12).toFloat() }
             val fill = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.rgb(65, 205, 255), Color.rgb(108, 129, 255), Color.rgb(171, 112, 255))).apply {
-                cornerRadius = dp(12).toFloat()
-            }
-            progressDrawable = LayerDrawable(arrayOf(
-                track,
-                ClipDrawable(fill, Gravity.START, ClipDrawable.HORIZONTAL)
-            )).apply {
+                intArrayOf(Color.rgb(48, 193, 212), Color.rgb(76, 135, 242), Color.rgb(130, 117, 255))).apply { cornerRadius = dp(12).toFloat() }
+            progressDrawable = LayerDrawable(arrayOf(track, ClipDrawable(fill, Gravity.START, ClipDrawable.HORIZONTAL))).apply {
                 setId(0, android.R.id.background)
                 setId(1, android.R.id.progress)
             }
         }
-        progressTrack.addView(bar, LinearLayout.LayoutParams(-1, dp(7)).apply { topMargin = dp(12); bottomMargin = dp(10) })
-        val detail = label("0 / 0 file  •  0 B ditulis", 10f, Color.rgb(174, 185, 210), false)
+        progressTrack.addView(bar, LinearLayout.LayoutParams(-1, dp(8)).apply { topMargin = dp(11); bottomMargin = dp(10) })
+        val detail = label("0 / 0 file  •  0 B diproses", 9.5f, Color.rgb(155, 181, 204), false)
         progressTrack.addView(detail)
-        panel.addView(progressTrack, params(top = 2))
+        panel.addView(progressTrack)
+        panel.addView(label("Tetap di aplikasi sampai pemasangan selesai.", 9f, Color.rgb(119, 148, 173), false).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(14), 0, 0)
+        })
 
-        val foot = label("Jangan tutup aplikasi selama proses berlangsung.", 10f, Color.rgb(132, 147, 180), false).apply {
-            gravity = Gravity.CENTER; setPadding(0, dp(15), 0, 0)
-        }
-        panel.addView(foot)
         dialog.setContentView(panel)
-        presentPremiumDialog(dialog, panel, widthDp = 370, dimAmount = 0.76f, animate = false)
-
+        presentPremiumDialog(dialog, panel, widthDp = 390, dimAmount = 0.80f, animate = false)
         progressDialog = dialog
         progressPopupBar = bar
         progressPopupPercent = percent
@@ -4045,10 +4117,12 @@ class MainActivity : Activity() {
         progressPopupIllustration = illustration
         dialog.setOnDismissListener { stopProgressIllustrationAnimation() }
         startProgressIllustrationAnimation(illustration)
-        panel.alpha = 0.92f
+        panel.alpha = 0f
         panel.scaleX = 0.96f
         panel.scaleY = 0.96f
-        panel.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(DecelerateInterpolator()).start()
+        panel.translationY = dp(12).toFloat()
+        panel.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+            .setDuration(275L).setInterpolator(DecelerateInterpolator()).start()
     }
 
     private fun updateExtractionProgressPopup(percent: Int, currentFile: Int, totalFiles: Int, bytesProcessed: Long, totalBytes: Long) {
@@ -4653,25 +4727,30 @@ class MainActivity : Activity() {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.setCancelable(true)
         dialog.setCanceledOnTouchOutside(true)
-
-        val accent = if (success) Color.rgb(111, 235, 190) else Color.rgb(255, 139, 143)
-        val panelColors = if (success) intArrayOf(Color.rgb(24, 58, 58), Color.rgb(15, 24, 42))
-            else intArrayOf(Color.rgb(67, 35, 53), Color.rgb(22, 23, 43))
-
+        val accent = if (success) Color.rgb(111, 235, 190) else Color.rgb(255, 153, 161)
+        val panelColors = if (success) intArrayOf(Color.rgb(17, 54, 52), Color.rgb(12, 25, 40))
+            else intArrayOf(Color.rgb(56, 37, 52), Color.rgb(19, 25, 41))
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(18), dp(18), dp(18), dp(18))
+            setPadding(dp(19), dp(18), dp(19), dp(18))
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, panelColors).apply {
-                cornerRadius = dp(27).toFloat()
-                setStroke(dp(1), if (success) Color.rgb(66, 151, 132) else Color.rgb(151, 78, 103))
+                cornerRadius = dp(28).toFloat()
+                setStroke(dp(1), if (success) Color.rgb(58, 143, 127) else Color.rgb(143, 78, 98))
             }
             elevation = dp(18).toFloat()
             alpha = 0f
-            scaleX = 0.86f
-            scaleY = 0.86f
-            translationY = dp(18).toFloat()
+            scaleX = 0.93f
+            scaleY = 0.93f
+            translationY = dp(13).toFloat()
         }
+        val topLine = View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(accent, Color.rgb(80, 137, 206), Color.TRANSPARENT))
+        }
+        panel.addView(topLine, LinearLayout.LayoutParams(dp(82), dp(3)).apply { bottomMargin = dp(12) })
+        panel.addView(pill(if (success) "INSTALL COMPLETE" else "SYSTEM NOTICE",
+            if (success) Color.rgb(20, 67, 58) else Color.rgb(75, 42, 54), accent))
 
         val illustrationFrames = resultIllustrationFrames(success, title)
         val illustration = ImageView(this).apply {
@@ -4681,65 +4760,48 @@ class MainActivity : Activity() {
             clipToOutline = false
             contentDescription = if (success) "Ilustrasi proses berhasil" else "Ilustrasi proses gagal atau error"
             alpha = 0f
-            scaleX = 0.94f
-            scaleY = 0.94f
+            scaleX = 0.95f
+            scaleY = 0.95f
             setLayerType(View.LAYER_TYPE_HARDWARE, null)
         }
-        panel.addView(illustration, LinearLayout.LayoutParams(-1, dp(158)).apply {
-            bottomMargin = dp(7)
-        })
-
-        panel.addView(label("RYUZA OFFICIAL  •  ${if (success) "STATUS BERHASIL" else "PEMBERITAHUAN SISTEM"}", 9f, accent, true).apply {
-            gravity = Gravity.CENTER
-            letterSpacing = 0.15f
-            setPadding(0, dp(9), 0, dp(5))
-        })
-        panel.addView(label(title, 20f, Color.WHITE, true).apply {
+        panel.addView(illustration, LinearLayout.LayoutParams(-1, dp(148)).apply { topMargin = dp(2); bottomMargin = dp(2) })
+        panel.addView(label(title, 20f, Color.rgb(247, 250, 255), true).apply {
             gravity = Gravity.CENTER
             textAlignment = View.TEXT_ALIGNMENT_CENTER
-            setPadding(0, 0, 0, dp(6))
+            setPadding(0, dp(6), 0, dp(7))
         })
-
         val messageScroll = ScrollView(this).apply {
             isFillViewport = false
             overScrollMode = View.OVER_SCROLL_NEVER
-            addView(label(message, 11f, Color.rgb(207, 216, 235), false).apply {
+            addView(label(message, 11f, Color.rgb(204, 219, 235), false).apply {
                 gravity = Gravity.CENTER
                 textAlignment = View.TEXT_ALIGNMENT_CENTER
-                setLineSpacing(dp(3).toFloat(), 1.05f)
-                setPadding(dp(3), dp(3), dp(3), dp(5))
+                setLineSpacing(dp(3).toFloat(), 1.04f)
+                setPadding(dp(3), dp(2), dp(3), dp(5))
             })
         }
-        panel.addView(messageScroll, LinearLayout.LayoutParams(-1, dp(if (message.length > 210) 145 else 108)))
-
+        panel.addView(messageScroll, LinearLayout.LayoutParams(-1, dp(if (message.length > 210) 140 else 96)))
         if (detail.isNotBlank()) {
             val detailBox = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(12), dp(9), dp(12), dp(9))
-                background = rounded(Color.rgb(12, 20, 36), 14).apply {
-                    setStroke(dp(1), Color.rgb(59, 70, 96))
-                }
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = rounded(Color.rgb(12, 25, 40), 15).apply { setStroke(dp(1), Color.rgb(47, 73, 93)) }
             }
-            detailBox.addView(label(detail, 9.5f, Color.rgb(162, 179, 207), false).apply {
-                setLineSpacing(dp(2).toFloat(), 1.02f)
-            })
-            panel.addView(detailBox, params(top = 7))
+            detailBox.addView(label(detail, 9.5f, Color.rgb(162, 185, 207), false).apply { setLineSpacing(dp(2).toFloat(), 1.02f) })
+            panel.addView(detailBox, params(top = 8))
         }
-
         val closeButton = Button(this).apply {
-            text = if (success) "MANTAP, TUTUP" else "MENGERTI, TUTUP"
+            text = if (success) "SELESAI" else "MENGERTI"
             isAllCaps = false
-            textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(14, 27, 39))
+            textSize = 11f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.rgb(8, 22, 31))
             background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                if (success) intArrayOf(Color.rgb(120, 244, 201), Color.rgb(102, 206, 209))
-                else intArrayOf(Color.rgb(255, 164, 157), Color.rgb(239, 132, 176))).apply {
-                cornerRadius = dp(15).toFloat()
-            }
+                if (success) intArrayOf(Color.rgb(101, 234, 192), Color.rgb(69, 198, 206))
+                else intArrayOf(Color.rgb(255, 166, 158), Color.rgb(235, 126, 153))).apply { cornerRadius = dp(15).toFloat() }
             setOnClickListener { dialog.dismiss() }
         }
-        panel.addView(closeButton, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(12) })
+        panel.addView(closeButton, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(13) })
 
         var frameIndex = 0
         lateinit var illustrationCycle: Runnable
@@ -4747,41 +4809,38 @@ class MainActivity : Activity() {
             override fun run() {
                 if (!dialog.isShowing || illustrationFrames.size <= 1) return
                 val nextFrame = (frameIndex + 1) % illustrationFrames.size
-                crossfadeIllustration(illustration, illustrationFrames[frameIndex], illustrationFrames[nextFrame], 680L)
+                crossfadeIllustration(illustration, illustrationFrames[frameIndex], illustrationFrames[nextFrame], 760L)
                 frameIndex = nextFrame
-                // Relaxed cadence + long cross-fade avoids flicker and sudden image swaps.
-                mainHandler.postDelayed(this, 2050L)
+                mainHandler.postDelayed(this, 2400L)
             }
         }
-
         dialog.setContentView(panel)
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-        dialog.window?.setDimAmount(0.76f)
+        dialog.window?.setDimAmount(0.80f)
         dialog.setOnDismissListener {
             mainHandler.removeCallbacks(illustrationCycle)
             illustration.animate().cancel()
             if (resultPopupDialog === dialog) resultPopupDialog = null
             applyImmersiveMode()
         }
-        presentPremiumDialog(dialog, panel, widthDp = 390, dimAmount = 0.78f, animate = false)
+        presentPremiumDialog(dialog, panel, widthDp = 390, dimAmount = 0.80f, animate = false)
         resultPopupDialog = dialog
-
         panel.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
-            .setDuration(260).setInterpolator(DecelerateInterpolator()).start()
+            .setDuration(280L).setInterpolator(DecelerateInterpolator()).start()
         illustration.animate().alpha(1f).scaleX(1f).scaleY(1f)
-            .setDuration(560).setInterpolator(DecelerateInterpolator()).start()
-        if (illustrationFrames.size > 1) mainHandler.postDelayed(illustrationCycle, 2050L)
+            .setDuration(620L).setInterpolator(DecelerateInterpolator()).start()
+        if (illustrationFrames.size > 1) mainHandler.postDelayed(illustrationCycle, 2400L)
         if (!success) {
             panel.postDelayed({
                 if (dialog.isShowing) {
-                    panel.animate().translationX(dp(-5).toFloat()).setDuration(45).withEndAction {
-                        panel.animate().translationX(dp(5).toFloat()).setDuration(75).withEndAction {
-                            panel.animate().translationX(0f).setDuration(55).start()
+                    panel.animate().translationX(dp(-3).toFloat()).setDuration(55L).withEndAction {
+                        panel.animate().translationX(dp(3).toFloat()).setDuration(65L).withEndAction {
+                            panel.animate().translationX(0f).setDuration(60L).start()
                         }.start()
                     }.start()
                 }
-            }, 250L)
+            }, 280L)
         }
     }
 
@@ -4823,7 +4882,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(19), dp(19), dp(19), dp(17))
             background = GradientDrawable().apply {
-                setColor(Color.rgb(19, 25, 46))
+                setColor(Color.rgb(18, 30, 48))
                 cornerRadius = dp(23).toFloat()
                 setStroke(dp(1), Color.rgb(73, 66, 125))
             }
@@ -4832,7 +4891,7 @@ class MainActivity : Activity() {
         panel.addView(label("RYUZA OFFICIAL SCRIPT", 17f, Color.WHITE, true).apply {
             gravity = Gravity.CENTER
         })
-        panel.addView(label("DUKUNGAN RYUZA", 10f, Color.rgb(176, 160, 255), true).apply {
+        panel.addView(label("DUKUNGAN RYUZA", 10f, Color.rgb(139, 218, 232), true).apply {
             gravity = Gravity.CENTER
             letterSpacing = 0.12f
             setPadding(0, dp(5), 0, dp(11))
@@ -4880,7 +4939,7 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.rgb(108, 91, 255), Color.rgb(158, 77, 229))
+                intArrayOf(Color.rgb(46, 180, 207), Color.rgb(75, 123, 220))
             ).apply { cornerRadius = dp(15).toFloat() }
         }
         panel.addView(closeButton, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(13) })
@@ -5058,63 +5117,100 @@ class MainActivity : Activity() {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(17), dp(16), dp(17), dp(16))
         background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            intArrayOf(Color.rgb(25, 36, 63), Color.rgb(15, 25, 45))).apply {
-            cornerRadius = dp(23).toFloat()
-            setStroke(dp(1), Color.rgb(58, 74, 111))
-        }
-        elevation = dp(4).toFloat()
-        clipToOutline = true
-    }
-    private fun label(textValue: String, size: Float, color: Int, bold: Boolean) = TextView(this).apply {
-        text = textValue; textSize = size; setTextColor(color); if (bold) typeface = Typeface.DEFAULT_BOLD
-    }
-    private fun sectionTitle(value: String) = label(value, 9f, Color.rgb(184, 177, 255), true).apply { letterSpacing = 0.14f }
-    private fun pill(value: String, bg: Int, fg: Int) = TextView(this).apply {
-        text = value; textSize = 9f; typeface = Typeface.DEFAULT_BOLD; setTextColor(fg); gravity = Gravity.CENTER
-        setPadding(dp(11), dp(7), dp(11), dp(7)); background = rounded(bg, 20)
-    }
-    private fun rounded(color: Int, radius: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(radius).toFloat() }
-    private fun primaryButton(value: String, action: () -> Unit) = Button(this).apply {
-        text = value; textSize = 12f; isAllCaps = false; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); setTextColor(Color.WHITE)
-        minHeight = dp(48)
-        background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(Color.rgb(128, 91, 255), Color.rgb(112, 105, 247), Color.rgb(68, 151, 235))).apply {
-            cornerRadius = dp(17).toFloat()
-            setStroke(dp(1), Color.argb(110, 213, 205, 255))
+            intArrayOf(Color.rgb(19, 32, 49), Color.rgb(13, 24, 40))).apply {
+            cornerRadius = dp(22).toFloat()
+            setStroke(dp(1), Color.rgb(42, 63, 84))
         }
         elevation = dp(3).toFloat()
-        setPadding(dp(13), dp(10), dp(13), dp(10))
+        clipToOutline = true
+    }
+
+    private fun label(textValue: String, size: Float, color: Int, bold: Boolean) = TextView(this).apply {
+        text = textValue
+        textSize = size
+        setTextColor(color)
+        typeface = Typeface.create(if (bold) "sans-serif-medium" else "sans-serif", if (bold) Typeface.BOLD else Typeface.NORMAL)
+        includeFontPadding = true
+        if (size >= 18f) letterSpacing = -0.018f
+    }
+
+    private fun sectionTitle(value: String) = label(value, 8.5f, Color.rgb(109, 211, 224), true).apply {
+        letterSpacing = 0.15f
+        setPadding(0, dp(1), 0, dp(2))
+    }
+
+    private fun pill(value: String, bg: Int, fg: Int) = TextView(this).apply {
+        text = value
+        textSize = 8f
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        setTextColor(fg)
+        gravity = Gravity.CENTER
+        includeFontPadding = false
+        letterSpacing = 0.045f
+        setPadding(dp(11), dp(7), dp(11), dp(7))
+        background = GradientDrawable().apply {
+            setColor(bg)
+            cornerRadius = dp(30).toFloat()
+            setStroke(dp(1), Color.argb(55, Color.red(fg), Color.green(fg), Color.blue(fg)))
+        }
+    }
+
+    private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radius).toFloat()
+    }
+
+    private fun primaryButton(value: String, action: () -> Unit) = Button(this).apply {
+        text = value
+        textSize = 11f
+        isAllCaps = false
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        setTextColor(Color.WHITE)
+        minHeight = dp(48)
+        background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(Color.rgb(38, 180, 203), Color.rgb(59, 119, 224))).apply {
+            cornerRadius = dp(16).toFloat()
+            setStroke(dp(1), Color.argb(95, 169, 239, 250))
+        }
+        elevation = dp(3).toFloat()
+        setPadding(dp(15), dp(10), dp(15), dp(10))
+        stateListAnimator = null
         setOnTouchListener { view, event ->
             when (event.action) {
-                android.view.MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.985f).scaleY(0.985f).setDuration(80).start()
-                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f).setDuration(130).setInterpolator(DecelerateInterpolator()).start()
+                android.view.MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.985f).scaleY(0.985f).setDuration(75L).start()
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f).setDuration(145L).setInterpolator(DecelerateInterpolator()).start()
             }
             false
         }
         setOnClickListener { tapFeedback(this); action() }
     }
+
     private fun makeSecondaryButton(value: String, action: () -> Unit) = Button(this).apply {
-        text = value; textSize = 11f; isAllCaps = false
+        text = value
+        textSize = 10.5f
+        isAllCaps = false
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        setTextColor(Color.rgb(221, 229, 246))
+        setTextColor(Color.rgb(214, 231, 245))
         minHeight = dp(46)
         background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(Color.rgb(36, 49, 77), Color.rgb(24, 37, 61))).apply {
-            cornerRadius = dp(14).toFloat()
-            setStroke(dp(1), Color.rgb(61, 78, 115))
+            intArrayOf(Color.rgb(25, 43, 63), Color.rgb(17, 32, 49))).apply {
+            cornerRadius = dp(15).toFloat()
+            setStroke(dp(1), Color.rgb(47, 72, 96))
         }
+        stateListAnimator = null
         setOnTouchListener { view, event ->
             when (event.action) {
-                android.view.MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.99f).scaleY(0.99f).setDuration(80L).start()
+                android.view.MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.99f).scaleY(0.99f).setDuration(75L).start()
                 android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f)
-                    .setDuration(150L).setInterpolator(DecelerateInterpolator()).start()
+                    .setDuration(145L).setInterpolator(DecelerateInterpolator()).start()
             }
             false
         }
         setOnClickListener { tapFeedback(this); action() }
     }
+
     private fun smallAction(value: String, action: () -> Unit) = TextView(this).apply {
-        text = value; textSize = 9f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(180, 170, 255)); setPadding(dp(8), dp(5), dp(2), dp(5)); setOnClickListener { tapFeedback(this); action() }
+        text = value; textSize = 9f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(153, 221, 235)); setPadding(dp(8), dp(5), dp(2), dp(5)); setOnClickListener { tapFeedback(this); action() }
     }
     private fun params(top: Int = 0) = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(top) }
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
