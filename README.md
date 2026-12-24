@@ -55,3 +55,8 @@ Build version: `2.5.15` (versionCode `65`). No Firebase Rules change is required
 ## Backup Center v2.5.16
 
 The app now includes a dedicated Backup tab for full Art/Audio/UI backup management. Archives are stored in app-private `files/RyuzaBackups`. Restore verifies archive contents and first creates a safety backup of files it will replace.
+
+
+## v2.5.17 Restore Reliability Fix
+
+Backup restore now uses a dedicated exact-path restore transaction instead of the general script ZIP category matcher. It stages and CRC-checks all backup entries under the assets root before replacing files, keeps rollback copies during the commit, verifies restored sizes/counts, and preserves rollback data if rollback cannot complete. Shizuku UserService version is 32.
