@@ -12,5 +12,6 @@ interface IExtractService {
     boolean ping() = 6;
     String backupExisting(in ParcelFileDescriptor zipFd, String destination, String selectedCategories, in ParcelFileDescriptor backupOutputFd, IExtractCallback callback) = 7;
     String backupAllAssets(String destination, in ParcelFileDescriptor backupOutputFd, IExtractCallback callback) = 8;
+    String restoreBackup(in ParcelFileDescriptor backupZipFd, String destination, IExtractCallback callback) = 9;
     void destroy() = 16777114;
 }

@@ -799,6 +799,202 @@ class ExtractUserService : IExtractService.Stub() {
 
 
     /**
+     * Restores an app-created backup using exact relative paths (Art/, Audio/, UI/).
+     * This deliberately does not use the general script ZIP matcher: backup archives
+     * already contain paths relative to the assets root, and restoring them must not
+     * depend on heuristics intended for third-party script ZIP layouts.
+     *
+     * All files are staged and CRC-verified before any live asset is changed. During
+     * commit, existing files are moved to a rollback directory. If any replacement or
+     * post-write verification fails, committed files are rolled back in reverse order.
+     */
+    override fun restoreBackup(
+        backupZipFd: ParcelFileDescriptor,
+        destination: String,
+        callback: IExtractCallback
+    ): String {
+        var stageRoot: File? = null
+        var rollbackRoot: File? = null
+        var preserveRollbackRoot = false
+        val committed = mutableListOf<Triple<File, File?, Boolean>>()
+        try {
+            val root = File(destination).canonicalFile
+            if (!root.exists() && !root.mkdirs()) throw IOException("Folder assets tidak dapat dibuat untuk pemulihan.")
+            if (!root.isDirectory || !root.canWrite()) throw IOException("Folder assets tidak dapat ditulis oleh layanan Shizuku.")
+
+            val token = System.nanoTime().toString()
+            stageRoot = File(root, ".ryuza-restore-stage-$token")
+            rollbackRoot = File(root, ".ryuza-restore-rollback-$token")
+            if (!stageRoot.mkdirs()) throw IOException("Folder staging pemulihan tidak dapat dibuat.")
+            if (!rollbackRoot.mkdirs()) throw IOException("Folder rollback pemulihan tidak dapat dibuat.")
+
+            data class StagedRestoreFile(
+                val relativePath: String,
+                val stagedFile: File,
+                val size: Long,
+                val crc: Long
+            )
+
+            val stagedFiles = mutableListOf<StagedRestoreFile>()
+            val seen = HashSet<String>()
+            var totalBytes = 0L
+            var lastProgressAt = 0L
+            var lastProgressBytes = 0L
+            val buffer = ByteArray(64 * 1024)
+
+            openZipArchive(backupZipFd).use { archive ->
+                archive.forEachEntry { entry, input ->
+                    if (entry.isDirectory) return@forEachEntry
+                    if (stagedFiles.size >= maxEntries) throw IOException("Backup memiliki terlalu banyak file.")
+                    val normalized = entry.name.replace('\\', '/')
+                    if (normalized.startsWith("/") || normalized.contains('\\') ||
+                        normalized.split('/').any { it.isBlank() || it == "." || it == ".." }) {
+                        throw IOException("Path backup tidak aman: ${entry.name}")
+                    }
+                    val parts = normalized.split('/')
+                    if (parts.size < 2 || parts.first().lowercase(Locale.ROOT) !in setOf("art", "audio", "ui")) {
+                        throw IOException("Backup hanya boleh berisi folder Art, Audio, atau UI: ${entry.name}")
+                    }
+                    if (!seen.add(normalized.lowercase(Locale.ROOT))) {
+                        throw IOException("Backup memiliki path duplikat: $normalized")
+                    }
+
+                    val stagedFile = canonicalOutput(stageRoot!!, parts)
+                    stagedFile.parentFile?.let {
+                        if (!it.exists() && !it.mkdirs()) throw IOException("Subfolder staging tidak dapat dibuat untuk $normalized")
+                    }
+                    val tempFile = File(stagedFile.parentFile, ".${stagedFile.name}.part")
+                    val crc = java.util.zip.CRC32()
+                    var fileBytes = 0L
+                    FileOutputStream(tempFile).buffered().use { output ->
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            if (read == 0) continue
+                            fileBytes += read.toLong()
+                            totalBytes += read.toLong()
+                            if (totalBytes > maxBytes) throw IOException("Ukuran backup melebihi batas aman 2 GB.")
+                            output.write(buffer, 0, read)
+                            crc.update(buffer, 0, read)
+                            val now = SystemClock.elapsedRealtime()
+                            if (totalBytes - lastProgressBytes >= 256L * 1024L || now - lastProgressAt >= 180L) {
+                                try { callback.onProgress(stagedFiles.size + 1, -1, totalBytes, -1L) } catch (_: RemoteException) { }
+                                lastProgressAt = now
+                                lastProgressBytes = totalBytes
+                            }
+                        }
+                    }
+                    if (entry.size >= 0L && fileBytes != entry.size) {
+                        throw IOException("Ukuran file backup tidak cocok: $normalized")
+                    }
+                    if (entry.crc >= 0L && crc.value != entry.crc) {
+                        throw IOException("CRC file backup tidak cocok: $normalized")
+                    }
+                    if (!tempFile.renameTo(stagedFile)) throw IOException("Gagal menyiapkan file pemulihan: $normalized")
+                    stagedFiles.add(StagedRestoreFile(normalized, stagedFile, fileBytes, crc.value))
+                }
+            }
+
+            if (stagedFiles.isEmpty()) throw IOException("Backup tidak berisi file asset Art, Audio, atau UI.")
+            val available = availableSpace(root)
+            if (available <= 0L) throw IOException("Ruang penyimpanan tujuan tidak tersedia.")
+
+            var restoredBytes = 0L
+            try {
+                stagedFiles.forEachIndexed { index, staged ->
+                    val parts = staged.relativePath.split('/')
+                    val target = canonicalOutput(root, parts)
+                    target.parentFile?.let {
+                        if (!it.exists() && !it.mkdirs()) throw IOException("Subfolder tujuan tidak dapat dibuat: ${it.path}")
+                    }
+                    if (target.exists() && !target.isFile) {
+                        throw IOException("Tujuan pemulihan bukan file biasa: ${staged.relativePath}")
+                    }
+                    val hadOriginal = target.exists()
+                    val rollbackFile = if (hadOriginal) canonicalOutput(rollbackRoot!!, parts) else null
+                    if (rollbackFile != null) {
+                        rollbackFile.parentFile?.let {
+                            if (!it.exists() && !it.mkdirs()) throw IOException("Folder rollback tidak dapat dibuat.")
+                        }
+                    }
+                    if (hadOriginal) {
+                        try {
+                            android.system.Os.rename(target.absolutePath, rollbackFile!!.absolutePath)
+                        } catch (moveOldError: Exception) {
+                            // The original still exists at its live path, so it must not be
+                            // registered for rollback or later cleanup must not delete it.
+                            throw IOException("Tidak dapat mengamankan file lama ${staged.relativePath}: ${moveOldError.message}", moveOldError)
+                        }
+                    }
+                    // Register after the original was safely moved, but before placing the
+                    // staged file, so a failed install can restore the original immediately.
+                    committed.add(Triple(target, rollbackFile, hadOriginal))
+                    try {
+                        android.system.Os.rename(staged.stagedFile.absolutePath, target.absolutePath)
+                    } catch (moveError: Exception) {
+                        // Leave the previous file in rollbackRoot. The outer transaction
+                        // handler restores it together with every earlier committed path.
+                        throw IOException("Gagal memulihkan file ${staged.relativePath}: ${moveError.message}", moveError)
+                    }
+
+                    val verifyCrc = java.util.zip.CRC32()
+                    var verifySize = 0L
+                    FileInputStream(target).buffered().use { input ->
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            if (read == 0) continue
+                            verifyCrc.update(buffer, 0, read)
+                            verifySize += read.toLong()
+                        }
+                    }
+                    if (verifySize != staged.size || verifyCrc.value != staged.crc) {
+                        throw IOException("Verifikasi setelah pemulihan gagal: ${staged.relativePath}")
+                    }
+                    restoredBytes += verifySize
+                    try { callback.onProgress(index + 1, stagedFiles.size, restoredBytes, totalBytes) } catch (_: RemoteException) { }
+                }
+            } catch (commitError: Exception) {
+                var rollbackFailure: String? = null
+                committed.asReversed().forEach { (target, oldFile, hadOriginal) ->
+                    try {
+                        if (target.exists() && !target.delete()) throw IOException("Tidak dapat menghapus file hasil pemulihan ${target.name}")
+                        if (hadOriginal && oldFile != null && oldFile.exists()) {
+                            target.parentFile?.let { if (!it.exists()) it.mkdirs() }
+                            android.system.Os.rename(oldFile.absolutePath, target.absolutePath)
+                        }
+                    } catch (rollbackError: Exception) {
+                        rollbackFailure = rollbackError.message ?: rollbackError.javaClass.simpleName
+                    }
+                }
+                if (rollbackFailure != null) {
+                    // Keep the remaining rollback files on disk. Deleting this directory
+                    // would destroy the last local recovery copy for a failed rollback.
+                    preserveRollbackRoot = true
+                    throw IOException("Pemulihan gagal dan rollback belum tuntas: $rollbackFailure. File pengaman dipertahankan di ${rollbackRoot?.absolutePath}.", commitError)
+                }
+                throw IOException("Pemulihan gagal. Semua file yang sempat berubah sudah dikembalikan: ${commitError.message}", commitError)
+            }
+
+            return JSONObject()
+                .put("restored", true)
+                .put("restoredFiles", stagedFiles.size)
+                .put("restoredBytes", restoredBytes)
+                .put("verified", true)
+                .put("paths", JSONArray().apply { stagedFiles.forEach { put(it.relativePath) } })
+                .toString()
+        } catch (error: Exception) {
+            try { backupZipFd.close() } catch (_: Exception) { }
+            throw IllegalStateException(error.message ?: "Pemulihan backup gagal.", error)
+        } finally {
+            try { stageRoot?.deleteRecursively() } catch (_: Exception) { }
+            if (!preserveRollbackRoot) {
+                try { rollbackRoot?.deleteRecursively() } catch (_: Exception) { }
+            }
+        }
+    }
+
+    /**
      * Shizuku calls this reserved transaction when the UserService is removed or
      * replaced. The old empty implementation left the shell-side process alive,
      * which could make a later bind reuse a stale/unresponsive extractor.

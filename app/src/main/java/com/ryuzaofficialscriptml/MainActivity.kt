@@ -464,7 +464,7 @@ class MainActivity : Activity() {
             .processNameSuffix("ryuza_extract")
             .debuggable(false)
             // Bump the UserService version so Shizuku replaces older extractor processes after this release.
-            .version(31)
+            .version(32)
     }
 
     /**
@@ -4593,25 +4593,35 @@ class MainActivity : Activity() {
                     mainHandler.post { showDynamicIsland("Mengamankan asset saat ini", "$current/$total file", percent, "backup") }
                 }
                 val safetyNote = if (safety.optBoolean("stored", false)) "Salinan sebelum pemulihan: ${safety.optString("backupName")}." else "Tidak ada file saat ini yang perlu dicadangkan ulang."
-                val countFd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-                val extractFd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                val restoreFd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
                 val callback = object : IExtractCallback.Stub() {
                     override fun onProgress(currentFile: Int, totalFiles: Int, bytesProcessed: Long, totalBytes: Long) {
-                        val percent = if (totalBytes > 0L) ((bytesProcessed * 100L) / totalBytes).toInt().coerceIn(0, 100) else null
-                        mainHandler.post { showDynamicIsland("Memulihkan asset", "$currentFile/$totalFiles file", percent, "recovery") }
+                        val percent = if (totalBytes > 0L && bytesProcessed >= 0L) ((bytesProcessed * 100L) / totalBytes).toInt().coerceIn(0, 100) else null
+                        val detail = if (totalFiles > 0) "$currentFile/$totalFiles file" else formatBytes(bytesProcessed)
+                        mainHandler.post { showDynamicIsland("Memulihkan asset", detail, percent, "recovery") }
                     }
                 }
                 val result = try {
-                    service.extract(countFd, extractFd, destination, selected, true, callback)
+                    JSONObject(service.restoreBackup(restoreFd, destination, callback))
                 } catch (error: Throwable) {
-                    try { countFd.close() } catch (_: Exception) { }
-                    try { extractFd.close() } catch (_: Exception) { }
+                    try { restoreFd.close() } catch (_: Exception) { }
                     throw error
+                }
+                val restoredFiles = result.optInt("restoredFiles", -1)
+                val restoredBytes = result.optLong("restoredBytes", -1L)
+                val restoredPathsArray = result.optJSONArray("paths")
+                val restoredPathSet = restoredPathsArray?.let { paths ->
+                    (0 until paths.length()).map { paths.getString(it) }.toSet()
+                }.orEmpty()
+                if (!result.optBoolean("restored", false) || !result.optBoolean("verified", false) ||
+                    restoredFiles != manifest.entryCount || restoredBytes != manifest.totalUncompressedBytes ||
+                    restoredPathSet != manifest.entries.keys) {
+                    throw java.io.IOException("Layanan tidak mengonfirmasi pemulihan lengkap. File: $restoredFiles/${manifest.entryCount}, ukuran: ${formatBytes(restoredBytes.coerceAtLeast(0L))}, path cocok: ${restoredPathSet.size}/${manifest.entryCount}.")
                 }
                 mainHandler.post {
                     backupOperationInProgress = false
-                    showDynamicIsland("Pemulihan berhasil", "${manifest.entryCount} file dipulihkan", 100, "success", hideAfterMs = 3_500L)
-                    addHistory(file.name, "Backup dipulihkan. $safetyNote $result")
+                    showDynamicIsland("Pemulihan berhasil", "$restoredFiles file • ${formatBytes(restoredBytes)} dipulihkan dan diverifikasi", 100, "success", hideAfterMs = 3_500L)
+                    addHistory(file.name, "Backup dipulihkan dan diverifikasi. $safetyNote")
                     renderBackupList()
                 }
             } catch (error: Throwable) {

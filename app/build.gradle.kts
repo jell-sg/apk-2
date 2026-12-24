@@ -228,8 +228,8 @@ android {
         minSdk = 26
         targetSdk = 36
         buildConfigField("String", "OFFICIAL_SIGNING_CERT_SHA256", "\"\"")
-        versionCode = 66
-        versionName = "2.5.16"
+        versionCode = 67
+        versionName = "2.5.17"
     }
 }
 
