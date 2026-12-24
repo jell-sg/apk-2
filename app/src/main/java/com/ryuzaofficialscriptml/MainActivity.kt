@@ -259,6 +259,8 @@ class MainActivity : Activity() {
     private var selectedPage = 0
     private val pageViews = mutableListOf<View>()
     private val navItems = mutableListOf<LinearLayout>()
+    // Page 3 is an internal ZIP validation workspace, intentionally hidden from navigation.
+    private val navigationPageIndices = listOf(0, 1, 2, 4, 5, 6)
     private lateinit var pageHost: FrameLayout
     private var homeLogoImage: ImageView? = null
     private var homeLogoRing: View? = null
@@ -1758,7 +1760,7 @@ class MainActivity : Activity() {
         shizukuRow.addView(shizukuIcon)
         val shizukuCopy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(11), 0, 0, 0) }
         shizukuCopy.addView(label("Akses Shizuku", 13f, Color.WHITE, true))
-        shizukuCopy.addView(label("Diperlukan untuk scan ZIP dan memasang asset ke folder game.", 9.5f, Color.rgb(158, 180, 207), false).apply {
+        shizukuCopy.addView(label("Diperlukan untuk memeriksa ZIP dan memasang asset ke folder game.", 9.5f, Color.rgb(158, 180, 207), false).apply {
             setPadding(0, dp(3), 0, 0); maxLines = 2
         })
         shizukuRow.addView(shizukuCopy, LinearLayout.LayoutParams(0, -2, 1f))
@@ -2143,11 +2145,12 @@ class MainActivity : Activity() {
         }
         appColumn.addView(pageHost, LinearLayout.LayoutParams(-1, 0, 1f))
 
+        // The ZIP validation workspace stays hidden: all entry points launch direct install.
         val pages = listOf(
             createHomePage(),
             createCatalogPage(),
             createDownloadPage(),
-            createScannerPage(),
+            createHiddenInstallWorkspacePage(),
             createHistoryPage(),
             createCommunityToolsPage(),
             createSettingsPage()
@@ -2354,10 +2357,8 @@ class MainActivity : Activity() {
         hero.addView(heroTop)
 
         val heroActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val startButton = primaryButton("MULAI SCAN  →") {
-            selectPage(3)
-            if (zipUri == null) chooseZip()
-        }.apply { textSize = 10.5f; minHeight = dp(48) }
+        val startButton = primaryButton("PASANG SCRIPT  →") { chooseZip() }
+            .apply { textSize = 10.5f; minHeight = dp(48) }
         heroActions.addView(startButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(6) })
         registerHomeIdleMotion(startButton, 0L, 0.75f)
         val catalogButton = makeSecondaryButton("KATALOG") { selectPage(1) }.apply {
@@ -2507,7 +2508,7 @@ class MainActivity : Activity() {
             homeActionTile("⇩", "Folder Download", "Pasang ZIP langsung", Color.rgb(45, 178, 205)) { selectPage(2) }
         )
         addTileRow(
-            homeActionTile("⌕", "Scanner ZIP", "Validasi dan ekstrak", Color.rgb(50, 190, 165)) { selectPage(3) },
+            homeActionTile("＋", "Pilih & Pasang", "Pilih ZIP langsung", Color.rgb(50, 190, 165)) { chooseZip() },
             homeActionTile("◷", "Riwayat", "Lihat aktivitas", Color.rgb(204, 153, 91)) { selectPage(4) }
         )
         addTileRow(
@@ -2686,9 +2687,9 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun createScannerPage(): View {
+    private fun createHiddenInstallWorkspacePage(): View {
         val content = pageContent()
-        addPageHeader(content, "PUSAT PEMASANGAN", "Scanner ZIP", "Pilih arsip, periksa isinya, lalu pasang dengan aman.")
+        addPageHeader(content, "WORKSPACE INTERNAL", "Pemeriksaan Arsip", "Validasi ZIP otomatis sebelum pemasangan.")
 
         val stepsCard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2902,15 +2903,17 @@ class MainActivity : Activity() {
 
     private fun createDownloadPage(): View {
         val content = pageContent()
-        addPageHeader(content, "PASANG CEPAT", "Folder Download", "Temukan ZIP yang tersimpan dan pasang langsung.")
+        addPageHeader(content, "PUSAT PEMASANGAN", "Pasang Script", "Pilih file ZIP dan pasang langsung tanpa membuka Scanner.")
 
         val scanCard = card()
-        scanCard.addView(sectionTitle("ARSIP TERSEDIA"))
+        scanCard.addView(sectionTitle("PILIH FILE UNTUK DIPASANG"))
+        scanCard.addView(primaryButton("PILIH FILE ZIP & PASANG  →") { chooseZip() }, params(top = 8))
+        scanCard.addView(label("Atau pilih ZIP yang sudah tersimpan di folder Download:", 10f, Color.rgb(164, 180, 211), false).apply { setPadding(0, dp(15), 0, dp(5)) })
         downloadScanStatusText = label("Memeriksa folder Download…", 11f, Color.rgb(164, 180, 211), false).apply {
             setPadding(0, dp(9), 0, dp(10))
         }
         scanCard.addView(downloadScanStatusText)
-        downloadAccessButton = primaryButton("PINDAI ULANG" ) { scanDownloadZipFiles() }
+        downloadAccessButton = makeSecondaryButton("SEGARKAN DAFTAR DOWNLOAD") { scanDownloadZipFiles() }
         scanCard.addView(downloadAccessButton, params())
         downloadZipListContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scanCard.addView(downloadZipListContainer, params(top = 10))
@@ -2919,7 +2922,7 @@ class MainActivity : Activity() {
         val infoCard = card()
         infoCard.addView(sectionTitle("PANDUAN SINGKAT"))
         infoCard.addView(label(
-            "Simpan ZIP di folder Download, pilih file, lalu tekan Pasang Script. Ikuti konfirmasi jika ada file yang perlu ditimpa.",
+            "Pilih file ZIP dari penyimpanan atau tekan Pasang Script pada daftar Download. Ryuza akan memeriksa isi arsip otomatis dan meminta konfirmasi hanya jika ada file yang akan ditimpa.",
             11f, Color.rgb(174, 187, 214), false
         ).apply { setPadding(0, dp(9), 0, 0); setLineSpacing(dp(3).toFloat(), 1f) })
         infoCard.addView(label("Tujuan: Mobile Legends / assets", 9f, Color.rgb(169, 180, 215), true).apply {
@@ -3022,7 +3025,7 @@ class MainActivity : Activity() {
             pendingDownloadScan = true
             downloadScanStatusText?.text = "Menghubungkan layanan Shizuku untuk memindai /storage/emulated/0/Download…"
             downloadAccessButton?.visibility = View.VISIBLE
-            downloadAccessButton?.text = "HUBUNGKAN SHIZUKU & SCAN"
+            downloadAccessButton?.text = "HUBUNGKAN SHIZUKU"
             list.removeAllViews()
             list.addView(label("Hubungkan Shizuku untuk memindai folder Download.", 10f, Color.rgb(145, 160, 190), false).apply { setPadding(0, dp(5), 0, dp(4)) })
             checkShizuku()
@@ -3032,12 +3035,12 @@ class MainActivity : Activity() {
         if (downloadScanInProgress) return
         downloadScanInProgress = true
         pendingDownloadScan = false
-        showDynamicIsland("Memindai folder Download", "Mencari arsip ZIP dan subfolder", kind = "scan")
-        downloadScanStatusText?.text = "Memindai ZIP di /storage/emulated/0/Download dan subfolder…"
+        showDynamicIsland("Memuat folder Download", "Mencari file ZIP dan subfolder", kind = "scan")
+        downloadScanStatusText?.text = "Mencari ZIP di /storage/emulated/0/Download dan subfolder…"
         downloadAccessButton?.visibility = View.VISIBLE
-        downloadAccessButton?.text = "SCAN ULANG DOWNLOAD"
+        downloadAccessButton?.text = "SEGARKAN DAFTAR DOWNLOAD"
         list.removeAllViews()
-        list.addView(label("Memindai arsip ZIP…", 10f, Color.rgb(164, 180, 211), false))
+        list.addView(label("Memuat daftar arsip ZIP…", 10f, Color.rgb(164, 180, 211), false))
 
         Thread {
             var scanError: String? = null
@@ -3071,19 +3074,17 @@ class MainActivity : Activity() {
                     if (scanTransportFailure || scanError!!.lowercase(Locale.ROOT).let { it.contains("binder") || it.contains("dead object") || it.contains("transaction failed") || it.contains("not responding") }) {
                         recoverExtractorService("Layanan extractor berhenti merespons saat memindai Download.", true)
                     }
-                    downloadScanStatusText?.text = "Pemindaian Download gagal. Periksa status Shizuku."
-                    showDynamicIsland("Scan Download gagal", scanError.orEmpty().take(76), kind = "error", hideAfterMs = 5_000L)
+                    downloadScanStatusText?.text = "Daftar Download gagal dimuat. Periksa status Shizuku."
+                    showDynamicIsland("Daftar Download gagal", scanError.orEmpty().take(76), kind = "error", hideAfterMs = 5_000L)
                     list.addView(label(scanError!!, 10f, Color.rgb(255, 153, 153), false).apply { setPadding(0, dp(5), 0, dp(5)) })
                     list.addView(catalogMiniButton("HUBUNGKAN ULANG SHIZUKU", false) { checkShizuku() }, params(top = 6))
-                    showAnimatedResultPopup(false, "SCAN DOWNLOAD GAGAL", "Ryuza tidak dapat membaca daftar ZIP di folder Download.", scanError.orEmpty())
                     runPendingShizukuActions()
                     return@runOnUiThread
                 }
                 downloadScanStatusText?.text = "${found.size} file ZIP ditemukan • $downloadDirectoryPath • hingga 5 tingkat subfolder"
-                showDynamicIsland("Scan Download selesai", "${found.size} file ZIP ditemukan", 100, "success", hideAfterMs = 2_800L)
+                showDynamicIsland("Daftar Download diperbarui", "${found.size} file ZIP ditemukan", 100, "success", hideAfterMs = 2_800L)
                 if (found.isEmpty()) {
                     list.addView(label("Belum ada file ZIP. Simpan file di Download lalu pindai ulang.", 10f, Color.rgb(153, 166, 196), false).apply { setPadding(0, dp(6), 0, dp(4)) })
-                    showAnimatedResultPopup(false, "ZIP TIDAK DITEMUKAN", "Pemindaian folder Download selesai, tetapi belum ada file ZIP yang ditemukan.", downloadDirectoryPath)
                     runPendingShizukuActions()
                     return@runOnUiThread
                 }
@@ -3107,7 +3108,6 @@ class MainActivity : Activity() {
                 }
                 val truncated = found.size >= 500
                 if (truncated) list.addView(label("Maksimal 500 ZIP ditampilkan. Gunakan subfolder untuk memilah file.", 9f, Color.rgb(255, 190, 120), false).apply { setPadding(0, dp(7), 0, 0) })
-                showAnimatedResultPopup(true, "SCAN SELESAI", "Berhasil menemukan ${found.size} file ZIP di folder Download.", if (truncated) "Daftar ditampilkan hingga 500 ZIP.\n$downloadDirectoryPath" else downloadDirectoryPath)
                 runPendingShizukuActions()
             }
         }.start()
@@ -3120,23 +3120,22 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Proses pemasangan lain masih berjalan.", Toast.LENGTH_SHORT).show()
             return
         }
-        openDownloadZipInScanner(item, autoInstall = true)
-        Toast.makeText(this, "Memeriksa ${item.name} untuk pemasangan…", Toast.LENGTH_SHORT).show()
+        prepareDownloadZipForInstall(item, autoInstall = true)
     }
 
-    private fun openDownloadZipInScanner(item: DownloadZipItem, autoInstall: Boolean = false) {
+    private fun prepareDownloadZipForInstall(item: DownloadZipItem, autoInstall: Boolean = false) {
         scannerDownloadZipPath = item.path
         zipUri = Uri.fromFile(File(item.path))
         zipName = item.name
         zipNameText.text = zipName
         selectedFolders.clear()
         folderContainer.removeAllViews()
-        folderSummary.text = "ZIP Download dipilih • pemindaian otomatis dimulai…"
+        folderSummary.text = "ZIP Download dipilih • pemeriksaan otomatis dimulai…"
         validatorText.text = "Menunggu hasil validasi…"
         extractButton.isEnabled = false
         pendingDownloadInstallAfterScan = autoInstall
         autoInstallFromDownload = autoInstall
-        selectPage(3)
+        showDynamicIsland("Menyiapkan pemasangan", File(item.name).name.take(48), kind = "scan")
         if (extractService != null) scanZip() else { pendingScan = true; checkShizuku() }
     }
 
@@ -3847,7 +3846,7 @@ class MainActivity : Activity() {
             return
         }
         scannerDownloadZipPath = null
-        showDynamicIsland("Menyiapkan pemasangan", "Membuka scanner ZIP otomatis", 100, "success")
+        showDynamicIsland("Menyiapkan pemasangan", "Memeriksa patch ikon otomatis", 100, "success")
         zipUri = Uri.fromFile(file)
         zipName = file.name
         zipNameText.text = zipName
@@ -3858,7 +3857,6 @@ class MainActivity : Activity() {
         extractButton.isEnabled = false
         pendingDownloadInstallAfterScan = true
         autoInstallFromDownload = true
-        selectPage(3)
         if (extractService != null) {
             scanZip()
         } else {
@@ -4098,8 +4096,7 @@ class MainActivity : Activity() {
         val items = listOf(
             R.drawable.ic_nav_home to "HOME",
             R.drawable.ic_nav_catalog to "SKIN",
-            R.drawable.ic_nav_download to "ZIP",
-            R.drawable.ic_nav_scan to "SCAN",
+            R.drawable.ic_nav_download to "PASANG",
             R.drawable.ic_nav_history to "LOG",
             R.drawable.ic_nav_community to "INFO",
             R.drawable.ic_nav_settings to "SET"
@@ -4112,7 +4109,7 @@ class MainActivity : Activity() {
                 isClickable = true
                 isFocusable = true
                 background = rounded(Color.TRANSPARENT, 15)
-                setOnClickListener { tapFeedback(this); selectPage(index) }
+                setOnClickListener { tapFeedback(this); selectPage(navigationPageIndices[index]) }
             }
             val icon = ImageView(this).apply {
                 setImageResource(pair.first)
@@ -4138,7 +4135,7 @@ class MainActivity : Activity() {
     }
 
     private fun selectPage(index: Int) {
-        if (index !in pageViews.indices) return
+        if (index !in pageViews.indices || index == 3) return
         if (index == selectedPage && pageViews.getOrNull(index)?.visibility == View.VISIBLE) {
             if (index == 2) scanDownloadZipFiles()
             return
@@ -4178,7 +4175,7 @@ class MainActivity : Activity() {
 
     private fun updateNavigationSelection() {
         navItems.forEachIndexed { index, item ->
-            val selected = index == selectedPage
+            val selected = navigationPageIndices.getOrNull(index) == selectedPage
             item.background = if (selected) GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 intArrayOf(Color.rgb(28, 112, 137), Color.rgb(43, 79, 139))).apply {
                 cornerRadius = dp(15).toFloat()
@@ -4209,7 +4206,7 @@ class MainActivity : Activity() {
 
     private fun scanZip() {
         val source = zipUri ?: run {
-            setStatus("Pilih ZIP dari tombol PILIH FILE ZIP atau folder Download.", false)
+            setStatus("Pilih file ZIP melalui tombol PILIH FILE ZIP atau daftar Download.", false)
             return
         }
         val service = extractService
@@ -4222,7 +4219,7 @@ class MainActivity : Activity() {
         scanButton.isEnabled = false
         extractButton.isEnabled = false
         showDynamicIsland("Memeriksa file ZIP", File(zipName).name.take(58), kind = "scan")
-        setStatus("Memindai folder dan memvalidasi ZIP…", true)
+        setStatus("Memeriksa folder dan memvalidasi ZIP…", true)
         validatorText.text = "Sedang memeriksa struktur arsip, folder, dan file ZIP…"
         Thread {
             var pfd: ParcelFileDescriptor? = null
@@ -4232,7 +4229,7 @@ class MainActivity : Activity() {
                     runOnUiThread {
                     renderScan(result)
                     scanButton.isEnabled = true
-                    setStatus("Scan selesai • ${result.optInt("totalFiles")} file asset ditemukan", true)
+                    setStatus("ZIP tervalidasi • ${result.optInt("totalFiles")} file asset ditemukan", true)
                     if (!pendingDownloadInstallAfterScan) {
                         showDynamicIsland("ZIP berhasil diperiksa", "${result.optInt("totalFiles")} file asset ditemukan", kind = "success", hideAfterMs = 2_600L)
                         val assetCount = result.optInt("totalFiles")
@@ -4772,10 +4769,12 @@ class MainActivity : Activity() {
             try { contentResolver.takePersistableUriPermission(data.data!!, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
             zipName = queryDisplayName(data.data!!) ?: data.data!!.lastPathSegment ?: "File ZIP"
             zipNameText.text = zipName
-            selectPage(3)
             selectedFolders.clear(); folderContainer.removeAllViews()
-            folderSummary.text = "ZIP dipilih • pemindaian otomatis dimulai…"
+            folderSummary.text = "ZIP dipilih • pemeriksaan otomatis dimulai…"
             validatorText.text = "Menunggu hasil validasi…"
+            pendingDownloadInstallAfterScan = true
+            autoInstallFromDownload = true
+            showDynamicIsland("File dipilih", "Memeriksa ${File(zipName).name.take(48)}", kind = "scan")
             if (extractService != null) scanZip() else { pendingScan = true; checkShizuku() }
         }
     }
