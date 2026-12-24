@@ -90,3 +90,15 @@ The Admin page separates healthy, error, recovering/attention, and offline devic
 ## v2.5.6 — Head & Skill Icon Repair
 
 Home now includes a Fix Ikon Hero & Skill card. Tapping it downloads the supplied GitHub Release ZIP with an iOS-style progress dialog, validates the download, then invokes the existing Shizuku scan/preview/extract pipeline. Unsupported ZIP layouts are rejected by the extractor validator.
+
+
+## Current UI release: v2.5.8
+See `CHANGELOG-v2.5.8.md` for the complete UI refresh.
+
+
+## Current UI release: v2.5.8
+See `CHANGELOG-v2.5.8.md` for the complete UI refresh.
+
+
+## Current UI release: v2.5.8
+See `CHANGELOG-v2.5.8.md` for the complete UI refresh.
