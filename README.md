@@ -1,4 +1,4 @@
-# Ryuza Official Script — v2.5.12
+# Ryuza Official Script — v2.5.13
 
 Android app package: `com.ryuzaofficialscriptml`
 
@@ -17,7 +17,16 @@ Shizuku UserService extraction, ZIP validation, Dynamic Island progress, install
 
 ## Build
 
-- Version: `2.5.12` (versionCode `62`)
+- Version: `2.5.13` (versionCode `63`)
 - JDK 17 / Gradle 8.11.1 / Android SDK 36
 - Keep GitHub Actions secret `RYUZA_SIGNING_BUNDLE`.
-- After a successful release build, set Firebase `/appControl/latestVersionCode` to `62` and `latestVersionName` to `2.5.12`.
+- After a successful release build, set Firebase `/appControl/latestVersionCode` to `63` and `latestVersionName` to `2.5.13`.
+
+## Compact Dynamic Bar
+
+- In-app idle state uses a compact 104×28 dp pill at the top center, not a full-width banner.
+- Active state expands smoothly to a width capped at 232 dp and collapses back to the compact pill.
+- Optional Android **Display over other apps** permission enables a floating status pill while Ryuza is in the background.
+- The floating pill is non-touchable and only displays Ryuza task status; it does not inspect other apps or capture screen content.
+- Without overlay permission, the in-app Dynamic Island continues to work normally.
+- Enable/adjust the permission from first-run setup or Settings → Dynamic Bar Infinix Style.
