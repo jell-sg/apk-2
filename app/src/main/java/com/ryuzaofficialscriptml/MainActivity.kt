@@ -34,6 +34,7 @@ import android.util.LruCache
 import android.util.Log
 import android.util.Base64
 import android.graphics.Color
+import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.ColorDrawable
@@ -130,6 +131,17 @@ class MainActivity : Activity() {
     private var dynamicIslandSizeAnimator: ValueAnimator? = null
     private var dynamicIslandExpandedWidthPx = 0
     private var dynamicIslandToken = 0
+    private var lastDynamicIslandTitle = "RYUZA"
+    private var lastDynamicIslandDetail = "READY"
+    private var lastDynamicIslandPercent: Int? = null
+    private var lastDynamicIslandKind = "idle"
+    private var externalDynamicBarView: LinearLayout? = null
+    private var externalDynamicBarIcon: TextView? = null
+    private var externalDynamicBarTitle: TextView? = null
+    private var externalDynamicBarDetail: TextView? = null
+    private var externalDynamicBarProgress: ProgressBar? = null
+    private var externalDynamicBarLayoutParams: WindowManager.LayoutParams? = null
+    private var externalDynamicBarAttached = false
     @Volatile private var activePatchConnection: HttpURLConnection? = null
     private var navigationScroll: HorizontalScrollView? = null
     private var catalogVisibleLimit = 24
@@ -149,6 +161,10 @@ class MainActivity : Activity() {
     private var permissionNotificationButton: Button? = null
     private var permissionShizukuButton: Button? = null
     private var permissionWelcomeAnimator: ValueAnimator? = null
+    private val dynamicBarOverlayRequest = 402
+    private var permissionOverlayStatusText: TextView? = null
+    private var permissionOverlayButton: Button? = null
+    private var settingsDynamicBarStatusText: TextView? = null
     private val destination = "/storage/emulated/0/Android/data/com.mobile.legends/files/dragon2017/assets"
     private val firebaseApiKey = "AIzaSyBI4w2wOR94NQG3uuPbJzRIaomxKJP1ts8"
     private val firebaseDatabaseUrl = "https://skinml-8871f.firebaseio.com"
@@ -601,6 +617,7 @@ class MainActivity : Activity() {
         dynamicIslandSizeAnimator?.cancel()
         dynamicIslandSizeAnimator = null
         dynamicIslandContainer?.animate()?.cancel()
+        removeExternalDynamicBar()
         if (licenseVerified) queuePresenceUpdate(false)
         mainHandler.removeCallbacksAndMessages(null)
         try { catalogImageExecutor.shutdownNow() } catch (_: Exception) { }
@@ -627,6 +644,12 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         activityInForeground = true
+        removeExternalDynamicBar()
+        settingsDynamicBarStatusText?.text = if (canUseDynamicBarOverlay()) {
+            "Dynamic Bar mengambang aktif. Status proses dapat tampil di atas aplikasi lain."
+        } else {
+            "Izin belum aktif. Aktifkan agar pill Ryuza dapat terlihat saat kamu berpindah aplikasi."
+        }
         if (permissionOnboardingActive && permissionWelcomeAnimator?.isPaused == true) {
             permissionWelcomeAnimator?.resume()
         }
@@ -660,6 +683,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         activityInForeground = false
+        showExternalDynamicBar(lastDynamicIslandTitle, lastDynamicIslandDetail, lastDynamicIslandPercent, lastDynamicIslandKind)
         if (permissionOnboardingActive) permissionWelcomeAnimator?.pause()
         mainHandler.removeCallbacks(presenceHeartbeat)
         mainHandler.removeCallbacks(announcementPoll)
@@ -1641,7 +1665,7 @@ class MainActivity : Activity() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(22), dp(76), dp(22), dp(30))
+            setPadding(dp(22), dp(56), dp(22), dp(30))
             clipChildren = false
             clipToPadding = false
         }
@@ -1654,10 +1678,10 @@ class MainActivity : Activity() {
         dynamicIslandTitle = null
         dynamicIslandDetail = null
         dynamicIslandProgress = null
-        dynamicIslandExpandedWidthPx = minOf(dp(338), (resources.displayMetrics.widthPixels - dp(36)).coerceAtLeast(dp(210)))
+        dynamicIslandExpandedWidthPx = minOf(dp(232), (resources.displayMetrics.widthPixels - dp(28)).coerceAtLeast(dp(190)))
         val island = createDynamicIsland()
-        root.addView(island, FrameLayout.LayoutParams(dp(188), dp(42), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
-            topMargin = dp(10)
+        root.addView(island, FrameLayout.LayoutParams(dp(104), dp(28), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            topMargin = dp(6)
         })
 
         val brand = LinearLayout(this).apply {
@@ -1776,6 +1800,37 @@ class MainActivity : Activity() {
         shizukuCard.addView(permissionShizukuButton, params(top = 8))
         content.addView(shizukuCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(11) })
 
+        val overlayCard = card().apply {
+            setPadding(dp(15), dp(14), dp(15), dp(14))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(24, 35, 61), Color.rgb(16, 27, 48))).apply {
+                cornerRadius = dp(20).toFloat()
+                setStroke(dp(1), Color.rgb(70, 91, 143))
+            }
+        }
+        val overlayRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val overlayIcon = TextView(this).apply {
+            text = "●"; textSize = 17f; gravity = Gravity.CENTER; setTextColor(Color.rgb(140, 178, 255))
+            background = rounded(Color.rgb(38, 50, 91), 14); layoutParams = LinearLayout.LayoutParams(dp(43), dp(43))
+        }
+        overlayRow.addView(overlayIcon)
+        val overlayCopy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(11), 0, 0, 0) }
+        overlayCopy.addView(label("Dynamic Bar mengambang", 13f, Color.WHITE, true))
+        overlayCopy.addView(label("Tampilkan pill status di atas aplikasi lain, seperti Dynamic Bar Infinix. Opsional dan hanya menampilkan aktivitas Ryuza.", 9.5f, Color.rgb(158, 180, 207), false).apply {
+            setPadding(0, dp(3), 0, 0); maxLines = 3
+        })
+        overlayRow.addView(overlayCopy, LinearLayout.LayoutParams(0, -2, 1f))
+        overlayCard.addView(overlayRow)
+        permissionOverlayStatusText = label("Memeriksa izin tampilan mengambang…", 9f, Color.rgb(151, 188, 215), true).apply {
+            setPadding(dp(2), dp(10), 0, dp(3))
+        }
+        overlayCard.addView(permissionOverlayStatusText)
+        permissionOverlayButton = makeSecondaryButton("AKTIFKAN DYNAMIC BAR") {
+            requestDynamicBarOverlayPermission()
+        }.apply { minHeight = dp(43); textSize = 10f }
+        overlayCard.addView(permissionOverlayButton, params(top = 8))
+        content.addView(overlayCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(11) })
+
         val fileCard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1791,7 +1846,7 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(dp(42), dp(42)))
         val fileCopy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(11), 0, 0, 0) }
         fileCopy.addView(label("Akses file saat diperlukan", 11f, Color.WHITE, true))
-        fileCopy.addView(label("Ryuza memakai pemilih file Android dan Shizuku. Tidak meminta akses semua file atau izin overlay.",
+        fileCopy.addView(label("Ryuza memakai pemilih file Android dan Shizuku. Akses folder hanya diminta saat pengguna memilih ZIP.",
             9f, Color.rgb(148, 172, 198), false).apply { setPadding(0, dp(3), 0, 0); maxLines = 3 })
         fileCard.addView(fileCopy, LinearLayout.LayoutParams(0, -2, 1f))
         content.addView(fileCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(18) })
@@ -1805,7 +1860,7 @@ class MainActivity : Activity() {
             enterLicensedHome()
         }.apply { minHeight = dp(52); textSize = 12f }
         content.addView(continueButton, LinearLayout.LayoutParams(-1, dp(52)))
-        content.addView(label("Izin Shizuku dapat diaktifkan lagi dari Home. Notifikasi bersifat opsional.",
+        content.addView(label("Izin Dynamic Bar dan notifikasi bersifat opsional. Shizuku dapat dihubungkan lagi dari Home.",
             8.5f, Color.rgb(119, 143, 175), false).apply {
             gravity = Gravity.CENTER
             setPadding(dp(9), dp(11), dp(9), 0)
@@ -1818,7 +1873,7 @@ class MainActivity : Activity() {
         content.animate().alpha(1f).translationY(0f).setDuration(430L)
             .setInterpolator(DecelerateInterpolator()).start()
         showDynamicIsland("RYUZA SETUP", "Menyiapkan akses perangkat", kind = "idle")
-        animateDynamicIslandSize(expanded = true)
+        animateDynamicIslandSize(expanded = false)
         permissionWelcomeAnimator?.cancel()
         permissionWelcomeAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 1900L
@@ -1838,6 +1893,22 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun canUseDynamicBarOverlay(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)
+
+    private fun requestDynamicBarOverlayPermission() {
+        if (canUseDynamicBarOverlay()) {
+            refreshPermissionOnboardingStatus()
+            showDynamicIsland("Dynamic Bar aktif", "Pill Ryuza siap tampil di atas aplikasi", kind = "success", hideAfterMs = 2_400L)
+            return
+        }
+        try {
+            val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+            startActivityForResult(intent, dynamicBarOverlayRequest)
+        } catch (error: Exception) {
+            showDynamicIsland("Pengaturan Dynamic Bar gagal dibuka", error.message.orEmpty().take(60), kind = "error", hideAfterMs = 4_000L)
+        }
+    }
+
     private fun refreshPermissionOnboardingStatus() {
         if (!permissionOnboardingActive) return
         val notificationAllowed = Build.VERSION.SDK_INT < 33 ||
@@ -1850,6 +1921,16 @@ class MainActivity : Activity() {
             text = if (notificationAllowed) "NOTIFIKASI SIAP  ✓" else "IZINKAN NOTIFIKASI"
             isEnabled = !notificationAllowed
             alpha = if (notificationAllowed) 0.72f else 1f
+        }
+        val overlayAllowed = canUseDynamicBarOverlay()
+        permissionOverlayStatusText?.apply {
+            text = if (overlayAllowed) "●  Dynamic Bar aktif • dapat tampil di atas aplikasi lain" else "○  Belum diizinkan • aktifkan agar status Ryuza dapat muncul di luar aplikasi"
+            setTextColor(if (overlayAllowed) Color.rgb(107, 226, 178) else Color.rgb(232, 194, 122))
+        }
+        permissionOverlayButton?.apply {
+            text = if (overlayAllowed) "DYNAMIC BAR AKTIF  ✓" else "IZINKAN TAMPIL DI ATAS APLIKASI"
+            isEnabled = !overlayAllowed
+            alpha = if (overlayAllowed) 0.72f else 1f
         }
         val serverActive = try { Shizuku.pingBinder() } catch (_: Exception) { false }
         val shizukuAllowed = serverActive && try {
@@ -1916,7 +1997,7 @@ class MainActivity : Activity() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(8), dp(14), dp(7))
+            setPadding(dp(9), dp(5), dp(9), dp(5))
             background = GradientDrawable().apply {
                 setColor(Color.rgb(2, 4, 9))
                 cornerRadius = dp(32).toFloat()
@@ -1942,22 +2023,23 @@ class MainActivity : Activity() {
             setBackground(rounded(Color.rgb(19, 34, 52), 18).apply {
                 setStroke(dp(1), Color.rgb(35, 66, 91))
             })
-            layoutParams = LinearLayout.LayoutParams(dp(30), dp(30)).apply { rightMargin = dp(10) }
+            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { rightMargin = dp(6) }
         }
         val textColumn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val title = label("Ryuza siap", 10.5f, Color.WHITE, true).apply {
+        val title = label("RYUZA", 9f, Color.WHITE, true).apply {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
-        val detail = label("Menunggu aktivitas", 8.5f, Color.rgb(163, 176, 197), false).apply {
+        val detail = label("READY", 7.5f, Color.rgb(163, 176, 197), false).apply {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
         textColumn.addView(title)
-        textColumn.addView(detail, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
+        detail.visibility = View.GONE
+        textColumn.addView(detail, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(1) })
         row.addView(icon)
         row.addView(textColumn, LinearLayout.LayoutParams(0, -2, 1f))
         panel.addView(row)
@@ -1987,8 +2069,8 @@ class MainActivity : Activity() {
     private fun animateDynamicIslandSize(expanded: Boolean) {
         val panel = dynamicIslandContainer ?: return
         val params = panel.layoutParams ?: return
-        val targetWidth = if (expanded) dynamicIslandExpandedWidthPx.coerceAtLeast(dp(210)) else dp(188)
-        val targetHeight = if (expanded) dp(62) else dp(42)
+        val targetWidth = if (expanded) dynamicIslandExpandedWidthPx.coerceAtLeast(dp(190)) else dp(104)
+        val targetHeight = if (expanded) dp(48) else dp(28)
         if (params.width == targetWidth && params.height == targetHeight) return
         dynamicIslandSizeAnimator?.cancel()
         val startWidth = params.width.takeIf { it > 0 } ?: targetWidth
@@ -1997,8 +2079,8 @@ class MainActivity : Activity() {
         val startTop = panel.paddingTop
         val startRight = panel.paddingRight
         val startBottom = panel.paddingBottom
-        val endPadding = if (expanded) dp(14) else dp(10)
-        val endVerticalPadding = if (expanded) dp(8) else dp(6)
+        val endPadding = if (expanded) dp(12) else dp(9)
+        val endVerticalPadding = if (expanded) dp(6) else dp(5)
         dynamicIslandSizeAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 235L
             interpolator = DecelerateInterpolator()
@@ -2029,6 +2111,10 @@ class MainActivity : Activity() {
     ) {
         val action = Runnable {
             if (isFinishing || isDestroyed) return@Runnable
+            lastDynamicIslandTitle = title
+            lastDynamicIslandDetail = detail
+            lastDynamicIslandPercent = percent
+            lastDynamicIslandKind = kind
             val panel = dynamicIslandContainer ?: return@Runnable
             dynamicIslandHideRunnable?.let { mainHandler.removeCallbacks(it) }
             dynamicIslandHideRunnable = null
@@ -2053,8 +2139,12 @@ class MainActivity : Activity() {
             }
             dynamicIslandIcon?.text = iconText
             dynamicIslandIcon?.setTextColor(iconColor)
-            dynamicIslandTitle?.text = title
+            dynamicIslandTitle?.text = if (kind == "idle") "RYUZA" else title
             dynamicIslandDetail?.text = detail
+            dynamicIslandDetail?.visibility = if (kind == "idle") View.GONE else View.VISIBLE
+            dynamicIslandIcon?.layoutParams = LinearLayout.LayoutParams(
+                dp(if (kind == "idle") 18 else 22), dp(if (kind == "idle") 18 else 22)
+            ).apply { rightMargin = dp(if (kind == "idle") 6 else 9) }
             val progress = dynamicIslandProgress
             if (percent != null) {
                 progress?.visibility = View.VISIBLE
@@ -2074,6 +2164,14 @@ class MainActivity : Activity() {
                 panel.scaleX = 0.88f
                 panel.scaleY = 0.88f
                 panel.translationY = -dp(8).toFloat()
+                if (kind != "idle") {
+                    panel.layoutParams = (panel.layoutParams as? FrameLayout.LayoutParams
+                        ?: FrameLayout.LayoutParams(dp(104), dp(28), Gravity.TOP or Gravity.CENTER_HORIZONTAL)).apply {
+                        width = dynamicIslandExpandedWidthPx.coerceAtLeast(dp(190))
+                        height = dp(48)
+                    }
+                    panel.setPadding(dp(12), dp(6), dp(12), dp(6))
+                }
                 panel.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
                     .setDuration(260L).setInterpolator(DecelerateInterpolator()).start()
             } else {
@@ -2084,6 +2182,7 @@ class MainActivity : Activity() {
                         .setDuration(240L).setInterpolator(DecelerateInterpolator()).start()
                 }
             }
+            showExternalDynamicBar(title, detail, percent, kind)
             if (hideAfterMs > 0L) hideDynamicIsland(hideAfterMs)
         }
         if (Looper.myLooper() == Looper.getMainLooper()) action.run() else mainHandler.post(action)
@@ -2095,9 +2194,15 @@ class MainActivity : Activity() {
         val token = ++dynamicIslandToken
         val task = Runnable {
             if (token != dynamicIslandToken || dynamicIslandContainer !== panel || panel.visibility != View.VISIBLE) return@Runnable
-            dynamicIslandTitle?.text = "RYUZA OFFICIAL"
+            lastDynamicIslandTitle = "RYUZA"
+            lastDynamicIslandDetail = "READY"
+            lastDynamicIslandPercent = null
+            lastDynamicIslandKind = "idle"
+            dynamicIslandTitle?.text = "RYUZA"
             dynamicIslandDetail?.text = "READY"
-            dynamicIslandIcon?.text = "R"
+            dynamicIslandDetail?.visibility = View.GONE
+            dynamicIslandIcon?.layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { rightMargin = dp(6) }
+            dynamicIslandIcon?.text = "•"
             dynamicIslandIcon?.setTextColor(Color.rgb(145, 164, 190))
             dynamicIslandProgress?.apply {
                 isIndeterminate = false
@@ -2108,9 +2213,169 @@ class MainActivity : Activity() {
             panel.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
                 .setDuration(160L).setInterpolator(DecelerateInterpolator()).start()
             animateDynamicIslandSize(expanded = false)
+            removeExternalDynamicBar()
         }
         dynamicIslandHideRunnable = task
         if (delayMs > 0L) mainHandler.postDelayed(task, delayMs) else task.run()
+    }
+
+    /** Optional system-level Dynamic Bar. It is shown only after the user grants Android overlay access. */
+    private fun createExternalDynamicBar(): LinearLayout {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(11), dp(6), dp(11), dp(6))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(2, 4, 8))
+                cornerRadius = dp(40).toFloat()
+                setStroke(dp(1), Color.rgb(52, 62, 80))
+            }
+            elevation = dp(16).toFloat()
+            alpha = 0f
+            scaleX = 0.92f
+            scaleY = 0.92f
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            contentDescription = "Ryuza Dynamic Bar"
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val icon = TextView(this).apply {
+            text = "•"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            setTextColor(Color.rgb(105, 196, 255))
+            background = rounded(Color.rgb(18, 34, 51), 18)
+            layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { rightMargin = dp(8) }
+        }
+        val textColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val title = label("RYUZA", 9f, Color.WHITE, true).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        val detail = label("READY", 7.5f, Color.rgb(164, 179, 201), false).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        textColumn.addView(title)
+        textColumn.addView(detail, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(1) })
+        row.addView(icon)
+        row.addView(textColumn, LinearLayout.LayoutParams(0, -2, 1f))
+        panel.addView(row)
+        val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 0
+            isIndeterminate = false
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(86, 177, 255))
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(42, 49, 62))
+            visibility = View.GONE
+        }
+        panel.addView(progress, LinearLayout.LayoutParams(-1, dp(2)).apply { topMargin = dp(5) })
+        externalDynamicBarView = panel
+        externalDynamicBarIcon = icon
+        externalDynamicBarTitle = title
+        externalDynamicBarDetail = detail
+        externalDynamicBarProgress = progress
+        return panel
+    }
+
+    private fun showExternalDynamicBar(title: String, detail: String, percent: Int?, kind: String) {
+        if (activityInForeground || !canUseDynamicBarOverlay() || kind == "idle") {
+            removeExternalDynamicBar()
+            return
+        }
+        try {
+            val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+            val panel = externalDynamicBarView ?: createExternalDynamicBar()
+            val color = when (kind) {
+                "success" -> Color.rgb(81, 225, 164)
+                "error" -> Color.rgb(255, 111, 126)
+                "recovery" -> Color.rgb(255, 198, 92)
+                "shizuku" -> Color.rgb(119, 190, 255)
+                else -> Color.rgb(92, 198, 255)
+            }
+            externalDynamicBarIcon?.apply {
+                text = when (kind) {
+                    "download" -> "↓"
+                    "scan" -> "⌕"
+                    "shizuku" -> "ϟ"
+                    "recovery" -> "↻"
+                    "success" -> "✓"
+                    "error" -> "!"
+                    else -> "•"
+                }
+                setTextColor(color)
+            }
+            externalDynamicBarTitle?.text = title
+            externalDynamicBarDetail?.text = detail
+            externalDynamicBarProgress?.apply {
+                if (percent != null) {
+                    visibility = View.VISIBLE
+                    isIndeterminate = false
+                    setProgress(percent.coerceIn(0, 100), true)
+                } else if (kind in setOf("working", "download", "scan", "shizuku", "recovery")) {
+                    visibility = View.VISIBLE
+                    isIndeterminate = true
+                } else {
+                    visibility = View.GONE
+                    isIndeterminate = false
+                }
+            }
+            val screenWidth = resources.displayMetrics.widthPixels
+            val width = minOf(dp(232), (screenWidth - dp(28)).coerceAtLeast(dp(184)))
+            val height = if (percent != null || kind in setOf("working", "download", "scan", "shizuku", "recovery")) dp(49) else dp(43)
+            val params = externalDynamicBarLayoutParams ?: WindowManager.LayoutParams(
+                width,
+                height,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                x = 0
+                y = dp(6)
+            }.also { externalDynamicBarLayoutParams = it }
+            params.width = width
+            params.height = height
+            if (!externalDynamicBarAttached) {
+                wm.addView(panel, params)
+                externalDynamicBarAttached = true
+                panel.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                    .setDuration(220L).setInterpolator(DecelerateInterpolator()).start()
+            } else {
+                wm.updateViewLayout(panel, params)
+                panel.animate().cancel()
+                panel.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                    .setDuration(180L).setInterpolator(DecelerateInterpolator()).start()
+            }
+        } catch (error: Exception) {
+            Log.w("RyuzaDynamicBar", "Unable to display system Dynamic Bar", error)
+            removeExternalDynamicBar()
+        }
+    }
+
+    private fun removeExternalDynamicBar() {
+        val panel = externalDynamicBarView ?: return
+        try {
+            if (externalDynamicBarAttached) {
+                (getSystemService(WINDOW_SERVICE) as WindowManager).removeViewImmediate(panel)
+            }
+        } catch (_: Exception) { }
+        externalDynamicBarAttached = false
+        externalDynamicBarView = null
+        externalDynamicBarIcon = null
+        externalDynamicBarTitle = null
+        externalDynamicBarDetail = null
+        externalDynamicBarProgress = null
+        externalDynamicBarLayoutParams = null
     }
 
     private fun buildUi() {
@@ -2140,7 +2405,7 @@ class MainActivity : Activity() {
         }
         pageHost = FrameLayout(this).apply {
             setBackgroundColor(Color.rgb(7, 12, 22))
-            setPadding(0, dp(70), 0, 0)
+            setPadding(0, dp(54), 0, 0)
             clipToPadding = false
         }
         appColumn.addView(pageHost, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -2168,10 +2433,10 @@ class MainActivity : Activity() {
         dynamicIslandTitle = null
         dynamicIslandDetail = null
         dynamicIslandProgress = null
-        val islandWidth = minOf(dp(338), (resources.displayMetrics.widthPixels - dp(36)).coerceAtLeast(dp(210)))
+        val islandWidth = minOf(dp(232), (resources.displayMetrics.widthPixels - dp(28)).coerceAtLeast(dp(190)))
         dynamicIslandExpandedWidthPx = islandWidth
-        root.addView(createDynamicIsland(), FrameLayout.LayoutParams(dp(188), dp(42), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
-            topMargin = dp(8)
+        root.addView(createDynamicIsland(), FrameLayout.LayoutParams(dp(104), dp(28), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            topMargin = dp(6)
         })
         setContentView(root)
         showDynamicIsland("RYUZA OFFICIAL", "READY", kind = "idle")
@@ -4059,6 +4324,25 @@ class MainActivity : Activity() {
         accessCard.addView(makeSecondaryButton("PERIKSA KONEKSI") { checkShizuku() })
         content.addView(accessCard, params(top = 12))
 
+        val dynamicBarSettingsCard = card()
+        dynamicBarSettingsCard.addView(sectionTitle("DYNAMIC BAR INFINIX STYLE"))
+        settingsDynamicBarStatusText = label(
+            if (canUseDynamicBarOverlay()) "Dynamic Bar mengambang aktif. Status proses dapat tampil di atas aplikasi lain." else "Aktifkan izin tampil di atas aplikasi lain agar pill Ryuza dapat terlihat saat kamu berpindah aplikasi.",
+            11f, Color.rgb(175, 187, 213), false
+        ).apply { setPadding(0, dp(9), 0, dp(10)) }
+        dynamicBarSettingsCard.addView(settingsDynamicBarStatusText)
+        dynamicBarSettingsCard.addView(makeSecondaryButton("ATUR IZIN DYNAMIC BAR") {
+            try {
+                startActivityForResult(
+                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")),
+                    dynamicBarOverlayRequest
+                )
+            } catch (error: Exception) {
+                showDynamicIsland("Pengaturan Dynamic Bar gagal dibuka", error.message.orEmpty().take(60), kind = "error", hideAfterMs = 4_000L)
+            }
+        })
+        content.addView(dynamicBarSettingsCard, params(top = 12))
+
         val storageCard = card()
         storageCard.addView(sectionTitle("LOKASI ASSET"))
         storageCard.addView(label(destination, 10f, Color.WHITE, false).apply { setPadding(0, dp(9), 0, dp(7)) })
@@ -4763,6 +5047,15 @@ class MainActivity : Activity() {
     @Deprecated("Legacy result callback for broad Android compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == dynamicBarOverlayRequest) {
+            refreshPermissionOnboardingStatus()
+            if (canUseDynamicBarOverlay()) {
+                showDynamicIsland("Dynamic Bar diaktifkan", "Status Ryuza dapat tampil di atas aplikasi", kind = "success", hideAfterMs = 2_800L)
+            } else {
+                showDynamicIsland("Izin Dynamic Bar belum aktif", "Kamu masih bisa memakai pill di dalam Ryuza", kind = "error", hideAfterMs = 3_500L)
+            }
+            return
+        }
         if (requestCode == pickZip && resultCode == RESULT_OK && data?.data != null) {
             scannerDownloadZipPath = null
             zipUri = data.data
