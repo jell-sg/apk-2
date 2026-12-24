@@ -2154,7 +2154,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        categoryScroll.addView(catalogCategoryChipContainer, HorizontalScrollView.LayoutParams(-2, -2))
+        categoryScroll.addView(catalogCategoryChipContainer, FrameLayout.LayoutParams(-2, -2))
         searchCard.addView(categoryScroll, params(top = 11))
         renderCatalogCategoryChips()
 
