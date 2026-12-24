@@ -1,0 +1,10 @@
+{
+  "latestVersionCode": 66,
+  "latestVersionName": "2.5.16",
+  "minSupportedVersionCode": 0,
+  "updateUrl": "",
+  "updateSha256": "",
+  "updateMessage": "Backup Center baru: daftar backup, backup penuh Art/Audio/UI, verifikasi ZIP, restore dengan backup pengaman, dan hapus arsip.",
+  "maintenanceEnabled": false,
+  "maintenanceMessage": "Ryuza Official Script sedang dalam pemeliharaan."
+}

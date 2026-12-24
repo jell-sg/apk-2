@@ -417,6 +417,131 @@ class ExtractUserService : IExtractService.Stub() {
     }
 
     /**
+     * Creates a complete app-managed backup of the existing Art/Audio/UI asset folders.
+     * Entry paths are preserved relative to the assets root so the normal extractor can
+     * restore the archive without a second extraction implementation.
+     */
+    override fun backupAllAssets(
+        destination: String,
+        backupOutputFd: ParcelFileDescriptor,
+        callback: IExtractCallback
+    ): String {
+        return try {
+            backupAllAssetsInternal(destination, backupOutputFd, callback)
+        } catch (error: Exception) {
+            try { backupOutputFd.close() } catch (_: Exception) { }
+            throw IllegalStateException(error.message ?: "Backup lengkap asset gagal dibuat.", error)
+        } finally {
+            try { backupOutputFd.close() } catch (_: Exception) { }
+        }
+    }
+
+    private fun backupAllAssetsInternal(
+        destination: String,
+        backupOutputFd: ParcelFileDescriptor,
+        callback: IExtractCallback
+    ): String {
+        val root = File(destination).canonicalFile
+        if (!root.exists() || !root.isDirectory || !root.canRead()) {
+            throw IOException("Folder assets MLBB belum tersedia atau tidak dapat dibaca.")
+        }
+        val prefix = root.path + File.separator
+        val supportedFolders = setOf("art", "audio", "ui")
+        val queue = ArrayDeque<File>()
+        root.listFiles()?.filter { it.name.lowercase(Locale.ROOT) in supportedFolders }?.forEach { child ->
+            val folder = child.canonicalFile
+            if (!folder.path.startsWith(prefix) || !folder.isDirectory) {
+                throw IOException("Folder asset ${child.name} tidak valid.")
+            }
+            queue.add(folder)
+        }
+        val visitedDirectories = HashSet<String>()
+        val candidates = LinkedHashMap<String, Pair<File, Pair<Long, Long>>>()
+        var expectedBytes = 0L
+        while (queue.isNotEmpty()) {
+            val directory = queue.removeFirst().canonicalFile
+            if (!directory.path.startsWith(prefix) || !visitedDirectories.add(directory.path)) continue
+            val children = directory.listFiles()?.sortedBy { it.name }
+                ?: throw IOException("Tidak dapat membaca isi folder ${directory.name}.")
+            for (child in children) {
+                val canonical = child.canonicalFile
+                if (!canonical.path.startsWith(prefix)) {
+                    throw IOException("Backup dibatalkan: ditemukan path yang keluar dari folder assets.")
+                }
+                if (canonical.isDirectory) {
+                    queue.add(canonical)
+                } else if (canonical.isFile) {
+                    if (canonical.name.endsWith(".part", ignoreCase = true) || canonical.name.contains(".ryuza-", ignoreCase = true)) continue
+                    if (!canonical.canRead()) throw IOException("File asset tidak dapat dibaca: ${canonical.name}")
+                    val relative = canonical.path.removePrefix(prefix).replace(File.separatorChar, '/')
+                    if (relative.isBlank() || relative.startsWith("/") || relative.split('/').any { it == ".." || it.isBlank() }) {
+                        throw IOException("Path asset tidak aman: $relative")
+                    }
+                    val size = canonical.length()
+                    if (Long.MAX_VALUE - expectedBytes < size) throw IOException("Ukuran backup melewati batas perhitungan.")
+                    expectedBytes += size
+                    if (expectedBytes > maxBytes) throw IOException("Ukuran backup asset melebihi batas aman 2 GB.")
+                    if (candidates.size >= maxEntries) throw IOException("Jumlah file asset melebihi batas 100.000 file.")
+                    candidates[relative] = canonical to (size to canonical.lastModified())
+                }
+            }
+        }
+        if (candidates.isEmpty()) throw IOException("Tidak ditemukan file di folder Art, Audio, atau UI untuk dicadangkan.")
+
+        var completedFiles = 0
+        var completedBytes = 0L
+        var lastProgressAt = 0L
+        var lastProgressBytes = 0L
+        ZipOutputStream(BufferedOutputStream(ParcelFileDescriptor.AutoCloseOutputStream(backupOutputFd))).use { zip ->
+            zip.setLevel(Deflater.DEFAULT_COMPRESSION)
+            try { callback.onProgress(0, candidates.size, 0L, expectedBytes) } catch (_: RemoteException) { }
+            val buffer = ByteArray(64 * 1024)
+            for ((relative, snapshot) in candidates) {
+                val file = snapshot.first.canonicalFile
+                val before = snapshot.second
+                if (!file.isFile || file.length() != before.first || file.lastModified() != before.second) {
+                    throw IOException("File berubah sebelum dicadangkan: $relative. Ulangi backup.")
+                }
+                zip.putNextEntry(ZipEntry(relative).apply { time = before.second.coerceAtLeast(0L) })
+                FileInputStream(file).buffered().use { input ->
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        if (read == 0) continue
+                        zip.write(buffer, 0, read)
+                        completedBytes += read.toLong()
+                        if (completedBytes > maxBytes) throw IOException("Ukuran backup melewati batas aman 2 GB.")
+                        val now = SystemClock.elapsedRealtime()
+                        if (completedBytes - lastProgressBytes >= 256L * 1024L || now - lastProgressAt >= 180L) {
+                            try { callback.onProgress(completedFiles + 1, candidates.size, completedBytes, expectedBytes) } catch (_: RemoteException) { }
+                            lastProgressAt = now
+                            lastProgressBytes = completedBytes
+                        }
+                    }
+                }
+                zip.closeEntry()
+                if (!file.isFile || file.length() != before.first || file.lastModified() != before.second) {
+                    throw IOException("File berubah ketika backup berlangsung: $relative. Backup dibatalkan.")
+                }
+                completedFiles++
+                try { callback.onProgress(completedFiles, candidates.size, completedBytes, expectedBytes) } catch (_: RemoteException) { }
+            }
+            zip.finish()
+            zip.flush()
+        }
+        if (completedFiles != candidates.size || completedBytes != expectedBytes) {
+            throw IOException("Backup belum lengkap: $completedFiles/${candidates.size} file.")
+        }
+        return JSONObject()
+            .put("created", true)
+            .put("files", completedFiles)
+            .put("bytes", completedBytes)
+            .put("verified", true)
+            .put("entryPaths", JSONArray().apply { candidates.keys.forEach { put(it) } })
+            .toString()
+    }
+
+    /**
      * Creates a ZIP containing only existing asset files that the selected source ZIP
      * would overwrite. Entry names are identical to the relative paths used by extract(),
      * so the archive can later be restored into the same assets root without path rewriting.

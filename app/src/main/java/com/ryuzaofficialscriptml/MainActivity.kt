@@ -155,6 +155,13 @@ class MainActivity : Activity() {
     private var externalDynamicBarAttached = false
     @Volatile private var activePatchConnection: HttpURLConnection? = null
     private var navigationScroll: HorizontalScrollView? = null
+    private var backupListContainer: LinearLayout? = null
+    private var backupSummaryText: TextView? = null
+    private val backupExecutor = Executors.newFixedThreadPool(2)
+    @Volatile private var backupOperationInProgress = false
+    @Volatile private var backupListGeneration = 0
+    private var pendingBackupCreation = false
+    private var pendingRestoreBackupName: String? = null
     private var catalogVisibleLimit = 24
     private val catalogFavorites = linkedSetOf<String>()
     private val catalogHistory = mutableListOf<String>()
@@ -287,7 +294,7 @@ class MainActivity : Activity() {
     private val pageViews = mutableListOf<View>()
     private val navItems = mutableListOf<LinearLayout>()
     // Page 3 is an internal ZIP validation workspace, intentionally hidden from navigation.
-    private val navigationPageIndices = listOf(0, 1, 2, 4, 5, 6)
+    private val navigationPageIndices = listOf(0, 1, 2, 7, 4, 5, 6)
     private lateinit var pageHost: FrameLayout
     private var homeLogoImage: ImageView? = null
     private var homeLogoRing: View? = null
@@ -457,7 +464,7 @@ class MainActivity : Activity() {
             .processNameSuffix("ryuza_extract")
             .debuggable(false)
             // Bump the UserService version so Shizuku replaces older extractor processes after this release.
-            .version(30)
+            .version(31)
     }
 
     /**
@@ -632,6 +639,7 @@ class MainActivity : Activity() {
         if (licenseVerified) queuePresenceUpdate(false)
         mainHandler.removeCallbacksAndMessages(null)
         try { catalogImageExecutor.shutdownNow() } catch (_: Exception) { }
+        try { backupExecutor.shutdownNow() } catch (_: Exception) { }
         try { activePatchConnection?.disconnect() } catch (_: Exception) { }
         activePatchConnection = null
         try { patchDownloadExecutor.shutdownNow() } catch (_: Exception) { }
@@ -2431,7 +2439,8 @@ class MainActivity : Activity() {
             createHiddenInstallWorkspacePage(),
             createHistoryPage(),
             createCommunityToolsPage(),
-            createSettingsPage()
+            createSettingsPage(),
+            createBackupPage()
         )
         pages.forEachIndexed { index, page ->
             page.visibility = if (index == 0) View.VISIBLE else View.GONE
@@ -4277,6 +4286,366 @@ class MainActivity : Activity() {
         return pageScroll(content)
     }
 
+    private fun createBackupPage(): View {
+        val content = pageContent().apply { setPadding(dp(18), dp(18), dp(18), dp(34)) }
+        addPageHeader(content, "RYUZA PROTECTION", "Backup & Restore", "Kelola cadangan asset MLBB dan pulihkan kapan saja.")
+
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(17), dp(17), dp(17), dp(16))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(21, 65, 91), Color.rgb(22, 43, 77), Color.rgb(25, 34, 61))).apply {
+                cornerRadius = dp(23).toFloat()
+                setStroke(dp(1), Color.rgb(63, 127, 159))
+            }
+            elevation = dp(3).toFloat()
+        }
+        val heroTop = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val heroCopy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        heroCopy.addView(label("ASSET PROTECTION", 8.5f, Color.rgb(148, 219, 239), true).apply { letterSpacing = 0.14f })
+        heroCopy.addView(label("Cadangan aman,\npemulihan mudah", 19f, Color.WHITE, true).apply { setPadding(0, dp(5), 0, dp(4)) })
+        heroCopy.addView(label("Backup disimpan di ruang privat aplikasi.", 9.5f, Color.rgb(193, 213, 235), false))
+        heroTop.addView(heroCopy, LinearLayout.LayoutParams(0, -2, 1f))
+        heroTop.addView(TextView(this).apply {
+            text = "⬡"
+            textSize = 35f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(151, 224, 245))
+            background = rounded(Color.rgb(29, 82, 111), 19)
+            setPadding(dp(11), dp(8), dp(11), dp(8))
+        }, LinearLayout.LayoutParams(dp(62), dp(62)))
+        hero.addView(heroTop)
+        backupSummaryText = label("Menghitung cadangan…", 10f, Color.rgb(190, 211, 231), false).apply {
+            setPadding(0, dp(13), 0, dp(4))
+        }
+        hero.addView(backupSummaryText)
+        content.addView(hero, params(top = 15))
+
+        val actionCard = card()
+        actionCard.addView(sectionTitle("KELola CADANGAN".uppercase(Locale.ROOT)))
+        actionCard.addView(label("Buat satu arsip ZIP dari folder Art, Audio, dan UI yang tersedia. Ryuza memeriksa isi backup sebelum menyimpannya.",
+            10.5f, Color.rgb(174, 190, 215), false).apply { setPadding(0, dp(8), 0, dp(11)); setLineSpacing(dp(2).toFloat(), 1f) })
+        val createButton = primaryButton("✦   BUAT BACKUP SEKARANG") { createFullAssetsBackup() }
+        actionCard.addView(createButton)
+        actionCard.addView(makeSecondaryButton("SEGARKAN DAFTAR BACKUP") { renderBackupList() }, params(top = 8))
+        content.addView(actionCard, params(top = 13))
+
+        val listCard = card()
+        val listHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        listHeader.addView(sectionTitle("BACKUP TERSIMPAN"), LinearLayout.LayoutParams(0, -2, 1f))
+        listHeader.addView(pill("LOKAL", Color.rgb(24, 67, 75), Color.rgb(139, 226, 219)))
+        listCard.addView(listHeader)
+        backupListContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        listCard.addView(backupListContainer, params(top = 10))
+        content.addView(listCard, params(top = 13))
+
+        val infoCard = card()
+        infoCard.addView(sectionTitle("CATATAN PENYIMPANAN"))
+        infoCard.addView(label(
+            "Backup berada di penyimpanan privat aplikasi (files/RyuzaBackups). Backup akan terhapus jika aplikasi di-uninstall atau data aplikasi dibersihkan. Pulihkan hanya backup yang dibuat oleh Ryuza dan sudah berstatus terverifikasi.",
+            9.5f, Color.rgb(157, 176, 201), false
+        ).apply { setPadding(0, dp(8), 0, 0); setLineSpacing(dp(2).toFloat(), 1f) })
+        content.addView(infoCard, params(top = 12))
+        renderBackupList()
+        return pageScroll(content)
+    }
+
+    private fun backupDirectory(): File = File(filesDir, "RyuzaBackups")
+
+    private fun renderBackupList() {
+        val host = backupListContainer ?: return
+        val generation = ++backupListGeneration
+        host.removeAllViews()
+        host.addView(label("Memeriksa arsip dan verifikasi isi backup…", 10.5f, Color.rgb(156, 180, 205), false).apply {
+            setPadding(0, dp(10), 0, dp(8))
+        })
+        backupExecutor.execute {
+            val directory = backupDirectory()
+            if (!directory.exists()) directory.mkdirs()
+            val files = directory.listFiles { file -> file.isFile && file.extension.equals("zip", true) }
+                .orEmpty().sortedByDescending { it.lastModified() }
+            val results = files.map { file -> Triple(file, readBackupZipManifest(file, true), file.length()) }
+            mainHandler.post {
+                if (generation != backupListGeneration || backupListContainer !== host || isFinishing || isDestroyed) return@post
+                host.removeAllViews()
+                val valid = results.count { it.second != null }
+                val totalBytes = results.sumOf { it.third }
+                backupSummaryText?.text = "${results.size} arsip • $valid terverifikasi • ${formatBytes(totalBytes)} digunakan"
+                if (results.isEmpty()) {
+                    val empty = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = Gravity.CENTER
+                        setPadding(dp(12), dp(22), dp(12), dp(20))
+                    }
+                    empty.addView(TextView(this).apply { text = "▣"; textSize = 31f; gravity = Gravity.CENTER; setTextColor(Color.rgb(104, 184, 207)) })
+                    empty.addView(label("Belum ada backup", 14f, Color.WHITE, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(3)) })
+                    empty.addView(label("Tekan Buat Backup Sekarang untuk mencadangkan asset yang tersedia.", 9.5f, Color.rgb(155, 175, 201), false).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER })
+                    host.addView(empty)
+                    return@post
+                }
+                results.forEach { (file, manifest, archiveSize) ->
+                    val rowCard = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(12), dp(12), dp(12), dp(12))
+                        background = rounded(Color.rgb(12, 24, 40), 16).apply { setStroke(dp(1), if (manifest != null) Color.rgb(49, 91, 112) else Color.rgb(126, 65, 77)) }
+                    }
+                    val titleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                    val titleColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                    val displayName = file.nameWithoutExtension.replace('_', ' ')
+                    titleColumn.addView(label(displayName.take(54), 11.5f, Color.WHITE, true))
+                    val timestamp = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(file.lastModified()))
+                    titleColumn.addView(label(timestamp, 8.5f, Color.rgb(140, 161, 188), false).apply { setPadding(0, dp(3), 0, 0) })
+                    titleRow.addView(titleColumn, LinearLayout.LayoutParams(0, -2, 1f))
+                    titleRow.addView(pill(if (manifest != null) "TERVERIFIKASI" else "RUSAK / TIDAK VALID",
+                        if (manifest != null) Color.rgb(20, 70, 60) else Color.rgb(77, 41, 52),
+                        if (manifest != null) Color.rgb(137, 235, 194) else Color.rgb(255, 161, 170)))
+                    rowCard.addView(titleRow)
+                    val meta = if (manifest != null) "${manifest.entryCount} file • ${formatBytes(manifest.totalUncompressedBytes)} isi • ${formatBytes(archiveSize)} ZIP" else "${formatBytes(archiveSize)} • Arsip gagal diverifikasi"
+                    rowCard.addView(label(meta, 9f, Color.rgb(170, 188, 211), false).apply { setPadding(0, dp(9), 0, dp(8)) })
+                    val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                    val restore = makeSecondaryButton("PULIHKAN") { if (manifest != null) confirmRestoreBackup(file) }
+                    restore.isEnabled = manifest != null && !backupOperationInProgress
+                    actions.addView(restore, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(6) })
+                    val delete = makeSecondaryButton("HAPUS") { confirmDeleteBackup(file) }
+                    actions.addView(delete, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginStart = dp(6) })
+                    rowCard.addView(actions)
+                    host.addView(rowCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+                }
+            }
+        }
+    }
+
+    private fun createFullAssetsBackup() {
+        if (backupOperationInProgress) {
+            showDynamicIsland("Backup sedang berjalan", "Tunggu hingga proses selesai", kind = "backup")
+            return
+        }
+        val service = extractService
+        if (service == null) {
+            pendingBackupCreation = true
+            showDynamicIsland("Menghubungkan Shizuku", "Izinkan layanan untuk membuat backup", kind = "shizuku")
+            checkShizuku()
+            return
+        }
+        backupOperationInProgress = true
+        showDynamicIsland("Menyiapkan backup", "Memindai folder Art, Audio, dan UI", 0, "backup")
+        backupExecutor.execute {
+            var pipeReaderToClose: ParcelFileDescriptor? = null
+            var pipeWriterToClose: ParcelFileDescriptor? = null
+            var temporaryToDelete: File? = null
+            val readerError = AtomicReference<Throwable?>(null)
+            try {
+                val directory = backupDirectory()
+                if (!directory.exists() && !directory.mkdirs()) throw java.io.IOException("Folder backup aplikasi tidak dapat dibuat.")
+                if (!directory.isDirectory || !directory.canWrite()) throw java.io.IOException("Folder backup tidak dapat ditulis.")
+                val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+                val finalFile = File(directory, "RyuzaFullAssets_$stamp.zip")
+                val tempFile = File(directory, ".${finalFile.name}.part")
+                temporaryToDelete = tempFile
+                if (tempFile.exists() && !tempFile.delete()) throw java.io.IOException("File sementara backup lama tidak dapat dibersihkan.")
+
+                val pipe = ParcelFileDescriptor.createPipe()
+                val readerFd = pipe[0]
+                val writerFd = pipe[1]
+                pipeReaderToClose = readerFd
+                pipeWriterToClose = writerFd
+                val readerThread = Thread({
+                    try {
+                        ParcelFileDescriptor.AutoCloseInputStream(readerFd).use { input ->
+                            FileOutputStream(tempFile).buffered().use { output ->
+                                val buffer = ByteArray(64 * 1024)
+                                while (true) {
+                                    val read = input.read(buffer)
+                                    if (read < 0) break
+                                    if (read > 0) output.write(buffer, 0, read)
+                                }
+                                output.flush()
+                            }
+                        }
+                    } catch (error: Throwable) {
+                        readerError.set(error)
+                        try { readerFd.close() } catch (_: Exception) { }
+                    }
+                }, "ryuza-full-backup-reader")
+                val callback = object : IExtractCallback.Stub() {
+                    override fun onProgress(currentFile: Int, totalFiles: Int, bytesProcessed: Long, totalBytes: Long) {
+                        val percent = if (totalBytes > 0L) ((bytesProcessed * 100L) / totalBytes).toInt().coerceIn(0, 100) else null
+                        mainHandler.post {
+                            showDynamicIsland("Mencadangkan asset", "$currentFile/$totalFiles file • ${formatBytes(bytesProcessed)}", percent, "backup")
+                        }
+                    }
+                }
+                readerThread.start()
+                var response: JSONObject? = null
+                var serviceFailure: Throwable? = null
+                try {
+                    response = JSONObject(service.backupAllAssets(destination, writerFd, callback))
+                } catch (error: Throwable) {
+                    serviceFailure = error
+                } finally {
+                    try { writerFd.close() } catch (_: Exception) { }
+                    pipeWriterToClose = null
+                }
+                readerThread.join(10L * 60L * 1000L)
+                if (readerThread.isAlive) {
+                    try { readerFd.close() } catch (_: Exception) { }
+                    throw java.io.IOException("Backup melewati batas waktu 10 menit.")
+                }
+                readerError.get()?.let { throw java.io.IOException("Gagal menyimpan arsip backup: ${it.message}", it) }
+                serviceFailure?.let { throw java.io.IOException("Layanan Shizuku gagal membuat backup: ${it.message ?: it.javaClass.simpleName}", it) }
+                val result = response ?: throw java.io.IOException("Layanan backup tidak mengembalikan hasil.")
+                val expectedFiles = result.optInt("files", 0)
+                val expectedBytes = result.optLong("bytes", 0L)
+                if (!result.optBoolean("created", false) || expectedFiles <= 0 || !tempFile.isFile || tempFile.length() <= 0L) {
+                    throw java.io.IOException("Tidak ada file asset Art, Audio, atau UI yang dapat dicadangkan.")
+                }
+                val manifest = readBackupZipManifest(tempFile, true)
+                    ?: throw java.io.IOException("ZIP backup tidak lolos pemeriksaan CRC dan struktur.")
+                val expectedPathsJson = result.optJSONArray("entryPaths") ?: JSONArray()
+                val expectedPaths = (0 until expectedPathsJson.length()).map { expectedPathsJson.optString(it) }.toSet()
+                if (manifest.entryCount != expectedFiles || manifest.totalUncompressedBytes != expectedBytes || manifest.entries.keys != expectedPaths) {
+                    throw java.io.IOException("Hasil verifikasi backup tidak cocok dengan data asset sumber.")
+                }
+                val duplicate = findEquivalentExistingBackup(tempFile, directory, manifest)
+                val savedFile = if (duplicate != null) {
+                    if (!tempFile.delete()) throw java.io.IOException("Backup identik sudah ada, tetapi file sementara tidak dapat dibersihkan.")
+                    temporaryToDelete = null
+                    duplicate
+                } else {
+                    if (!tempFile.renameTo(finalFile)) throw java.io.IOException("Backup valid tetapi gagal disimpan ke folder aplikasi.")
+                    temporaryToDelete = null
+                    finalFile
+                }
+                licensePrefs.edit()
+                    .putString("last_script_backup_path", savedFile.absolutePath)
+                    .putString("last_script_backup_name", savedFile.name)
+                    .putLong("last_script_backup_at", System.currentTimeMillis())
+                    .apply()
+                val reused = duplicate != null
+                mainHandler.post {
+                    backupOperationInProgress = false
+                    showDynamicIsland(if (reused) "Backup identik digunakan" else "Backup berhasil disimpan",
+                        "${manifest.entryCount} file • ${formatBytes(manifest.totalUncompressedBytes)}", 100, "success", hideAfterMs = 3_000L)
+                    addHistory(savedFile.name, if (reused) "Backup penuh diverifikasi; arsip identik digunakan kembali." else "Backup penuh berhasil dibuat dan diverifikasi.")
+                    renderBackupList()
+                }
+            } catch (error: Throwable) {
+                temporaryToDelete?.let { try { if (it.exists()) it.delete() } catch (_: Exception) { } }
+                mainHandler.post {
+                    backupOperationInProgress = false
+                    val message = error.message ?: error.javaClass.simpleName
+                    showDynamicIsland("Backup gagal", message.take(90), kind = "error", hideAfterMs = 5_000L)
+                    addError("Backup asset", message)
+                    renderBackupList()
+                }
+            } finally {
+                try { pipeReaderToClose?.close() } catch (_: Exception) { }
+                try { pipeWriterToClose?.close() } catch (_: Exception) { }
+            }
+        }
+    }
+
+    private fun confirmRestoreBackup(file: File) {
+        if (backupOperationInProgress) return
+        val service = extractService
+        if (service == null) {
+            pendingRestoreBackupName = file.name
+            showDynamicIsland("Menghubungkan Shizuku", "Layanan dibutuhkan untuk memulihkan asset", kind = "shizuku")
+            checkShizuku()
+            return
+        }
+        val manifest = readBackupZipManifest(file, false)
+        if (manifest == null) {
+            showDynamicIsland("Backup tidak valid", "Arsip tidak dapat dibaca", kind = "error")
+            return
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Pulihkan backup?")
+            .setMessage("${file.name}\n\n${manifest.entryCount} file • ${formatBytes(manifest.totalUncompressedBytes)}\n\nFile dengan path sama di folder assets akan ditimpa. File lain yang tidak ada di backup tidak dihapus.")
+            .setNegativeButton("BATAL", null)
+            .setPositiveButton("PULIHKAN") { _, _ -> startRestoreBackup(file) }
+            .create()
+        presentPremiumDialog(dialog, widthDp = 370, dimAmount = 0.78f)
+    }
+
+    private fun startRestoreBackup(file: File) {
+        if (backupOperationInProgress) return
+        val service = extractService ?: run {
+            pendingRestoreBackupName = file.name
+            checkShizuku()
+            return
+        }
+        backupOperationInProgress = true
+        backupExecutor.execute {
+            try {
+                val manifest = readBackupZipManifest(file, true)
+                    ?: throw java.io.IOException("Backup gagal diverifikasi. Pemulihan dibatalkan.")
+                val allowedRoots = setOf("art", "audio", "ui")
+                if (manifest.entries.keys.any { path -> path.substringBefore('/').lowercase(Locale.ROOT) !in allowedRoots }) {
+                    throw java.io.IOException("Backup berisi path di luar folder asset yang didukung.")
+                }
+                val selected = JSONArray().put("Art").put("Audio").put("UI").put("PACK").toString()
+                // Before restoring, create a safety copy of the current files that will be replaced.
+                val safety = createVerifiedScriptBackup(
+                    service, Uri.fromFile(file), selected, "before_restore_${file.name}"
+                ) { current, total, bytes, totalBytes ->
+                    val percent = if (totalBytes > 0L) ((bytes * 100L) / totalBytes).toInt().coerceIn(0, 100) else null
+                    mainHandler.post { showDynamicIsland("Mengamankan asset saat ini", "$current/$total file", percent, "backup") }
+                }
+                val safetyNote = if (safety.optBoolean("stored", false)) "Salinan sebelum pemulihan: ${safety.optString("backupName")}." else "Tidak ada file saat ini yang perlu dicadangkan ulang."
+                val countFd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                val extractFd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                val callback = object : IExtractCallback.Stub() {
+                    override fun onProgress(currentFile: Int, totalFiles: Int, bytesProcessed: Long, totalBytes: Long) {
+                        val percent = if (totalBytes > 0L) ((bytesProcessed * 100L) / totalBytes).toInt().coerceIn(0, 100) else null
+                        mainHandler.post { showDynamicIsland("Memulihkan asset", "$currentFile/$totalFiles file", percent, "recovery") }
+                    }
+                }
+                val result = try {
+                    service.extract(countFd, extractFd, destination, selected, true, callback)
+                } catch (error: Throwable) {
+                    try { countFd.close() } catch (_: Exception) { }
+                    try { extractFd.close() } catch (_: Exception) { }
+                    throw error
+                }
+                mainHandler.post {
+                    backupOperationInProgress = false
+                    showDynamicIsland("Pemulihan berhasil", "${manifest.entryCount} file dipulihkan", 100, "success", hideAfterMs = 3_500L)
+                    addHistory(file.name, "Backup dipulihkan. $safetyNote $result")
+                    renderBackupList()
+                }
+            } catch (error: Throwable) {
+                mainHandler.post {
+                    backupOperationInProgress = false
+                    val message = error.message ?: error.javaClass.simpleName
+                    showDynamicIsland("Pemulihan gagal", message.take(90), kind = "error", hideAfterMs = 5_000L)
+                    addError("Restore backup", message)
+                    renderBackupList()
+                }
+            }
+        }
+    }
+
+    private fun confirmDeleteBackup(file: File) {
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Hapus backup?")
+            .setMessage("${file.name}\n\nArsip ini akan dihapus permanen dari penyimpanan aplikasi.")
+            .setNegativeButton("BATAL", null)
+            .setPositiveButton("HAPUS") { _, _ ->
+                if (backupOperationInProgress) return@setPositiveButton
+                backupExecutor.execute {
+                    val deleted = try { file.canonicalFile.parentFile == backupDirectory().canonicalFile && file.delete() } catch (_: Exception) { false }
+                    mainHandler.post {
+                        showDynamicIsland(if (deleted) "Backup dihapus" else "Backup gagal dihapus",
+                            file.name.take(65), kind = if (deleted) "success" else "error", hideAfterMs = 2_800L)
+                        renderBackupList()
+                    }
+                }
+            }
+            .create()
+        presentPremiumDialog(dialog, widthDp = 360, dimAmount = 0.75f)
+    }
+
     private fun createSettingsPage(): View {
         val content = pageContent()
         addPageHeader(content, "AKUN & PREFERENSI", "Pengaturan", "Atur lisensi, koneksi, dan kenyamanan aplikasi.")
@@ -4394,6 +4763,7 @@ class MainActivity : Activity() {
             R.drawable.ic_nav_home to "HOME",
             R.drawable.ic_nav_catalog to "SKIN",
             R.drawable.ic_nav_download to "PASANG",
+            R.drawable.ic_nav_backup to "BACKUP",
             R.drawable.ic_nav_history to "LOG",
             R.drawable.ic_nav_community to "INFO",
             R.drawable.ic_nav_settings to "SET"
@@ -4468,6 +4838,7 @@ class MainActivity : Activity() {
             mainHandler.removeCallbacks(homeGreetingUpdater)
         }
         if (index == 2) scanDownloadZipFiles()
+        if (index == 7) renderBackupList()
     }
 
     private fun updateNavigationSelection() {
@@ -5493,6 +5864,17 @@ class MainActivity : Activity() {
 
     private fun runPendingShizukuActions() {
         when {
+            pendingBackupCreation -> {
+                pendingBackupCreation = false
+                createFullAssetsBackup()
+            }
+            pendingRestoreBackupName != null -> {
+                val backupName = pendingRestoreBackupName
+                pendingRestoreBackupName = null
+                val backupFile = backupDirectory().listFiles()?.firstOrNull { it.isFile && it.name == backupName }
+                if (backupFile != null) confirmRestoreBackup(backupFile)
+                else showDynamicIsland("Backup tidak ditemukan", "Muat ulang daftar backup dan coba lagi", kind = "error")
+            }
             pendingExtraction -> {
                 val overwrite = pendingExtractionOverwrite
                 pendingExtraction = false
@@ -5772,7 +6154,7 @@ class MainActivity : Activity() {
             showDynamicIsland("Menghubungkan extractor", "Membuat layanan Shizuku", kind = "shizuku")
             mainHandler.removeCallbacks(bindTimeout)
             Shizuku.bindUserService(serviceArgs, serviceConnection)
-            Log.d("RyuzaShizuku", "Requested extractor UserService v28; bind timeout is 30 seconds.")
+            Log.d("RyuzaShizuku", "Requested extractor UserService v31; bind timeout is 30 seconds.")
             mainHandler.postDelayed(bindTimeout, 30_000L)
         } catch (e: Exception) {
             isBinding = false
