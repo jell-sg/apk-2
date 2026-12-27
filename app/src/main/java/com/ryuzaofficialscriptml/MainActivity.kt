@@ -564,6 +564,40 @@ class MainActivity : Activity() {
     }
 
     /** Shared premium presentation for every modal: softened dim, rounded surface, and a calm entrance. */
+    private fun motionQuality(): String = prefs.getString("motion_quality", "Smooth") ?: "Smooth"
+    private fun motionEnabled(): Boolean = motionQuality() != "Lite" && ValueAnimator.areAnimatorsEnabled()
+    private fun motionHud(kind: String, status: String = "idle"): MotionHudView = MotionHudView(this) { motionQuality() }.apply { configure(kind, status); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+    private var installHud: MotionHudView? = null
+    private var restoreProgressDialog: Dialog? = null
+    private var homeHud: MotionHudView? = null
+    private var navMotionIndicator: View? = null
+    private fun revealMotion(view: View, index: Int = 0) {
+        view.animate().cancel(); view.alpha = 1f; view.translationY = 0f
+        if (!motionEnabled() || !activityInForeground) return
+        view.alpha = .72f; view.translationY = dp(9).toFloat()
+        view.animate().alpha(1f).translationY(0f).setStartDelay((index * 28L).coerceAtMost(150L)).setDuration(230L).setInterpolator(DecelerateInterpolator()).start()
+    }
+    private fun motionPopup(dialog: Dialog, body: LinearLayout, footer: LinearLayout, heightDp: Int = 600) {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(15), dp(16), dp(15))
+            background = rounded(gamingSurface, 22).apply { setStroke(dp(1), gamingBorder) }
+        }
+        val scroll = ScrollView(this).apply { isFillViewport = false; overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS; addView(body, ViewGroup.LayoutParams(-1,-2)) }
+        panel.addView(scroll, LinearLayout.LayoutParams(-1,0,1f))
+        panel.addView(footer, params(top=9))
+        dialog.setContentView(panel)
+        presentPremiumDialog(dialog, panel, widthDp=420, heightPx=minOf(dp(heightDp),(resources.displayMetrics.heightPixels-dp(44)).coerceAtLeast(dp(220))), dimAmount=.76f, animate=motionEnabled())
+    }
+    private fun backupPopupHeader(body: LinearLayout, eyebrow: String, title: String, detail: String, kind: String = "shield"): MotionHudView {
+        val row = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+        val hud = motionHud(kind)
+        row.addView(hud, LinearLayout.LayoutParams(dp(78),dp(78)))
+        val copy = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(10),0,0,0) }
+        copy.addView(sectionTitle(eyebrow)); copy.addView(label(title,20f,gamingText,true),params(top=4)); copy.addView(label(detail,11f,gamingMuted,false),params(top=4))
+        row.addView(copy,LinearLayout.LayoutParams(0,-2,1f)); body.addView(row)
+        return hud
+    }
+
     private fun presentPremiumDialog(
         dialog: Dialog,
         panel: View? = null,
@@ -627,7 +661,7 @@ class MainActivity : Activity() {
             }
         }
 
-        if (animate) {
+        if (animate && motionEnabled()) {
             val surface = panel ?: window.decorView.findViewById<ViewGroup>(android.R.id.content)?.getChildAt(0)
             surface?.let {
                 it.animate().cancel()
@@ -711,6 +745,8 @@ class MainActivity : Activity() {
         installProgressTimerRunnable = null
         installProgressDialog?.dismiss()
         installProgressDialog = null
+        restoreProgressDialog?.dismiss(); restoreProgressDialog=null
+        backupGuideDialog?.dismiss(); backupGuideDialog=null
         resultPopupDialog?.dismiss()
         resultPopupDialog = null
         Shizuku.removeRequestPermissionResultListener(permissionListener)
@@ -2503,7 +2539,7 @@ class MainActivity : Activity() {
         val endPadding = if (expanded) dp(12) else dp(9)
         val endVerticalPadding = if (expanded) dp(6) else dp(5)
         dynamicIslandSizeAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 235L
+            duration = if(motionEnabled()) 235L else 0L
             interpolator = DecelerateInterpolator()
             addUpdateListener { animator ->
                 val fraction = animator.animatedValue as Float
@@ -2996,7 +3032,7 @@ class MainActivity : Activity() {
     private fun createHomePage(): View {
         val content = pageContent()
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        header.addView(mascotBadge(48), LinearLayout.LayoutParams(dp(48), dp(48)))
+        header.addView(mascotBadge(48, animated = true), LinearLayout.LayoutParams(dp(48), dp(48)))
         val copy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
         copy.addView(label("RYUZA // COMMAND", 13f, gamingAccent, true).apply { letterSpacing = 0.09f })
         homeGreetingText = label(greetingCopyForNow(), 12f, gamingMuted, false)
@@ -3009,7 +3045,11 @@ class MainActivity : Activity() {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.rgb(30, 73, 49), Color.rgb(13, 34, 34), gamingBg)).apply { cornerRadius = dp(24).toFloat(); setStroke(dp(1), Color.rgb(93, 159, 93)) }
         }
         hero.addView(sectionTitle("01 / SCRIPT DEPLOYMENT"))
-        hero.addView(label("COMMAND\nCENTER", 31f, gamingText, true).apply { typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD); letterSpacing = 0.025f }, params(top = 8))
+        val heroTitleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        heroTitleRow.addView(label("COMMAND\nCENTER", 29f, gamingText, true).apply { typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD); letterSpacing = 0.025f }, LinearLayout.LayoutParams(0,-2,1f))
+        homeHud = motionHud("energy")
+        heroTitleRow.addView(homeHud, LinearLayout.LayoutParams(dp(100),dp(100)))
+        hero.addView(heroTitleRow, params(top = 4))
         hero.addView(label("Siapkan paket ZIP, lindungi asset lama, dan pasang melalui engine Shizuku.", 12f, gamingMuted, false), params(top = 7))
         hero.addView(primaryButton("＋  PILIH ZIP & PASANG  →") { chooseZip() }, params(top = 16))
         content.addView(hero, params(top = 16))
@@ -3094,6 +3134,7 @@ class MainActivity : Activity() {
         tile.addView(label(title, 14f, Color.WHITE, true).apply { setPadding(0, dp(9), 0, dp(3)); maxLines = 2 })
         tile.addView(label(subtitle, 11f, Color.rgb(153, 183, 169), false).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
         tile.setOnTouchListener { view, event ->
+            if (!motionEnabled()) return@setOnTouchListener false
             when (event.action) {
                 android.view.MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.975f).scaleY(0.975f).setDuration(75L).start()
                 android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f).setDuration(165L).setInterpolator(DecelerateInterpolator()).start()
@@ -3111,6 +3152,8 @@ class MainActivity : Activity() {
     }
 
     private fun startHomeLogoAnimations() {
+        homeHud?.invalidate()
+        if (!motionEnabled() || !activityInForeground) return
         val avatar = homeLogoImage
         val ring = homeLogoRing
         if (avatar != null && ring != null && logoFloatAnimator?.isRunning != true) {
@@ -3348,7 +3391,25 @@ class MainActivity : Activity() {
         content.addView(label("Pilih kartu skin untuk membuka daftar replace yang tersedia.", 9f, Color.rgb(153, 183, 169), false).apply {
             setPadding(dp(2), dp(12), 0, 0)
         }, params(top = 5))
-        return pageScroll(content)
+        return pageScroll(content).apply {
+            setOnScrollChangeListener { _, _, _, _, _ ->
+                if (motionQuality() != "Ultra" || !motionEnabled()) return@setOnScrollChangeListener
+                val viewport=IntArray(2); getLocationInWindow(viewport)
+                val visible=android.graphics.Rect()
+                for (i in 0 until listView.childCount) {
+                    val row=listView.getChildAt(i) as? LinearLayout ?: continue
+                    if(!row.getLocalVisibleRect(visible)) continue
+                    for(j in 0 until row.childCount) {
+                        val tile=row.getChildAt(j) as? LinearLayout ?: continue
+                        val frame=tile.getChildAt(0) as? FrameLayout ?: continue
+                        val poster=frame.getChildAt(0) as? ImageView ?: continue
+                        val xy=IntArray(2); frame.getLocationInWindow(xy)
+                        val ratio=((xy[1]+frame.height/2f-viewport[1])/height.coerceAtLeast(1)-.5f).coerceIn(-.5f,.5f)
+                        poster.scaleX=1.08f;poster.scaleY=1.08f;poster.translationY=-ratio*dp(9)
+                    }
+                }
+            }
+        }
     }
 
     private fun renderCatalogCategoryChips() {
@@ -3695,8 +3756,7 @@ class MainActivity : Activity() {
                 }
                 if (skins.size < columns) row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = dp(10) })
                 container.addView(row, params(top = 10))
-                row.alpha = 0.90f
-                row.animate().alpha(1f).setStartDelay((rowIndex * 12L).coerceAtMost(90L)).setDuration(170L).start()
+                if (selectedPage == 1) revealMotion(row, rowIndex)
             }
         }
         val button = catalogLoadMoreButton
@@ -3710,16 +3770,18 @@ class MainActivity : Activity() {
             clipToOutline = true; isClickable = true; isFocusable = true
             setOnClickListener { tapFeedback(this); showGamingSkinDetail(skin) }
         }
-        val art = FrameLayout(this).apply { background = rounded(Color.rgb(25, 46, 41), 12); clipToOutline = true }
+        val rarity = catalogCategoryOf(skin).lowercase(Locale.ROOT)
+        val rarityColor = when { "legend" in rarity || "collector" in rarity -> Color.rgb(230,195,116); "epic" in rarity -> Color.rgb(196,151,243); "special" in rarity -> Color.rgb(113,205,233); else -> gamingAccent }
+        val art = FrameLayout(this).apply { background = rounded(Color.rgb(25, 46, 41), 12).apply { setStroke(dp(1), rarityColor) }; clipToOutline = true }
         val poster = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setImageResource(R.drawable.ryuza_avatar); contentDescription = skin.title }
         art.addView(poster, FrameLayout.LayoutParams(-1, -1))
         loadCatalogImage(skin.image, poster)
         val shade = View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.TRANSPARENT, Color.argb(210, 8, 16, 16))) }
         art.addView(shade, FrameLayout.LayoutParams(-1, dp(53), Gravity.BOTTOM))
-        art.addView(pill(catalogCategoryOf(skin).uppercase(Locale.ROOT), Color.rgb(17, 35, 31), gamingAccent), FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(7), 0, dp(7), dp(7)) })
+        art.addView(pill(catalogCategoryOf(skin).uppercase(Locale.ROOT), Color.rgb(17, 35, 31), rarityColor), FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(7), 0, dp(7), dp(7)) })
         val favorite = label(if (catalogFavorites.contains(skin.id)) "★" else "☆", 20f, gamingAccent, true).apply {
             gravity = Gravity.CENTER; background = rounded(Color.rgb(16, 31, 30), 20); contentDescription = "Favorit ${skin.title}"
-            setOnClickListener { tapFeedback(this); if (!catalogFavorites.add(skin.id)) catalogFavorites.remove(skin.id); saveCatalogLocalState(); text = if (catalogFavorites.contains(skin.id)) "★" else "☆"; if (catalogViewMode == "★ Favorit") renderCatalogList() else catalogCountText?.let { count -> count.text = count.text.toString().substringBefore(" • ") + " • ${catalogFavorites.size} favorit" } }
+            setOnClickListener { tapFeedback(this); if (!catalogFavorites.add(skin.id)) catalogFavorites.remove(skin.id); saveCatalogLocalState(); text = if (catalogFavorites.contains(skin.id)) "★" else "☆"; if (motionEnabled()) { animate().cancel(); scaleX=1.2f; scaleY=1.2f; animate().scaleX(1f).scaleY(1f).setDuration(230L).setInterpolator(android.view.animation.OvershootInterpolator()).start() }; if (catalogViewMode == "★ Favorit") renderCatalogList() else catalogCountText?.let { count -> count.text = count.text.toString().substringBefore(" • ") + " • ${catalogFavorites.size} favorit" } }
         }
         art.addView(favorite, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.END).apply { topMargin = dp(6); marginEnd = dp(6) })
         outer.addView(art, LinearLayout.LayoutParams(-1, dp(166)).apply { setMargins(dp(6), dp(6), dp(6), 0) })
@@ -3776,6 +3838,7 @@ class MainActivity : Activity() {
         dialog.setContentView(scroll)
         dialog.setOnDismissListener { if (!isFinishing && !isDestroyed) renderCatalogList() }
         presentPremiumDialog(dialog, widthDp = 440, heightPx = minOf(dp(720), (resources.displayMetrics.heightPixels - dp(40)).coerceAtLeast(dp(250))), dimAmount = 0.76f)
+        if(motionEnabled()) { image.scaleX=.94f;image.scaleY=.94f;image.animate().scaleX(1f).scaleY(1f).setDuration(290L).setInterpolator(DecelerateInterpolator()).start() }
     }
 
     private fun showCatalogReplacePicker(skin: CatalogSkin, currentIndex: Int, onSelected: (Int) -> Unit) {
@@ -3989,6 +4052,7 @@ class MainActivity : Activity() {
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed && target.tag == imageUrl) {
                             target.setImageBitmap(loadedBitmap)
+                            if (motionEnabled() && target.isShown) { target.alpha=.55f; target.animate().alpha(1f).setDuration(210L).start() }
                         }
                     }
                 }
@@ -4424,14 +4488,7 @@ class MainActivity : Activity() {
         heroCopy.addView(label("Backup per skin,\notomatis", 19f, Color.WHITE, true).apply { setPadding(0, dp(5), 0, dp(4)) })
         heroCopy.addView(label("Hanya file asset yang akan ditimpa oleh script.", 9.5f, Color.rgb(220, 239, 226), false))
         heroTop.addView(heroCopy, LinearLayout.LayoutParams(0, -2, 1f))
-        heroTop.addView(TextView(this).apply {
-            text = "⬡"
-            textSize = 35f
-            gravity = Gravity.CENTER
-            setTextColor(Color.rgb(220, 239, 226))
-            background = rounded(Color.rgb(142, 235, 112), 19)
-            setPadding(dp(11), dp(8), dp(11), dp(8))
-        }, LinearLayout.LayoutParams(dp(62), dp(62)))
+        heroTop.addView(motionHud("shield"), LinearLayout.LayoutParams(dp(76),dp(76)))
         hero.addView(heroTop)
         backupSummaryText = label("Menghitung cadangan…", 10f, Color.rgb(220, 239, 226), false).apply {
             setPadding(0, dp(13), 0, dp(4))
@@ -4453,6 +4510,7 @@ class MainActivity : Activity() {
             "Backup dibuat sebelum pemasangan; tidak perlu backup manual. Salinan pertama untuk tiap path dipertahankan saat skin dipasang ulang. Pulihkan asset dengan tombol di bawah nama skin. Arsip lama tetap tersedia; ekspor backup penting sebelum menghapus data aplikasi.",
             9.5f, Color.rgb(153, 183, 169), false
         ).apply { setPadding(0, dp(8), 0, 0); setLineSpacing(dp(2).toFloat(), 1f) })
+        infoCard.addView(makeSecondaryButton("Buka panduan backup") { showBackupPreparationGuide(force = true) }, params(top=9))
         content.addView(infoCard, params(top = 12))
         renderBackupList()
         return pageScroll(content)
@@ -4461,69 +4519,35 @@ class MainActivity : Activity() {
     private fun backupDirectory(): File = File(filesDir, "RyuzaBackups")
 
     /** Show the user's requested MLBB resource-repair guide the first time Backup is opened. */
-    private fun showBackupPreparationGuide() {
-        if (prefs.getBoolean("backup_guide_dont_show", false)) return
-        if (backupGuideDialog?.isShowing == true || isFinishing || isDestroyed) return
-
-        val guide = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), dp(4))
+    private fun showBackupPreparationGuide(force: Boolean = false) {
+        if ((!force && prefs.getBoolean("backup_guide_dont_show", false)) || backupGuideDialog?.isShowing == true || isFinishing || isDestroyed || backupOperationInProgress || isExtracting) return
+        val dialog = Dialog(this); dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val body = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        backupPopupHeader(body,"BACKUP VAULT / BRIEFING","Lindungi asset asli","Perbaiki resource MLBB sebelum pemasangan pertama.")
+        val warning = card().apply {
+            background = rounded(Color.rgb(49,43,28),14).apply { setStroke(dp(1),Color.rgb(143,117,61)) }
+            addView(label("PENTING • ASSET BERSIH",10f,Color.rgb(236,203,127),true))
+            addView(label("Backup menyimpan kondisi file saat itu. Script yang sudah terpasang tidak otomatis berubah menjadi asset original.",12f,gamingText,false),params(top=6))
         }
-        guide.addView(label(
-            "Sebelum menggunakan Backup, hapus atau pulihkan semua script MLBB yang sedang terpasang melalui fitur Perbaikan Resource di dalam game. Ini membantu membuat cadangan dari asset game yang bersih.",
-            12f, Color.WHITE, false
-        ).apply { setLineSpacing(dp(3).toFloat(), 1f); setPadding(0, 0, 0, dp(12)) })
-
-        val steps = listOf(
-            "1. Buka Mobile Legends dan masuk ke Pengaturan.",
-            "2. Buka Management Konten / Manajemen Resource.",
-            "3. Pilih Perbaikan (Repair), lalu tekan Mulai.",
-            "4. Tunggu proses perbaikan sampai selesai sepenuhnya.",
-            "5. Kembali ke Ryuza dan pasang script, misalnya YSS Collector. Backup_YSS_Collector.zip akan dibuat otomatis jika ada asset lama yang akan ditimpa."
-        )
-        steps.forEach { step ->
-            guide.addView(label(step, 11f, Color.rgb(220, 239, 226), true).apply {
-                setPadding(0, dp(4), 0, dp(4))
-                setLineSpacing(dp(2).toFloat(), 1f)
-            })
+        body.addView(warning,params(top=12))
+        val steps = listOf("Buka Mobile Legends" to "Masuk ke Pengaturan game.","Manajemen Konten" to "Buka menu pengelolaan resource.","Perbaikan Resource" to "Pilih Perbaikan, lalu tekan Mulai.","Tunggu hingga selesai" to "Pastikan proses perbaikan resource tuntas.","Pasang skin di Ryuza" to "Backup file lama yang cocok dibuat otomatis sebelum ditimpa.")
+        body.addView(sectionTitle("MISSION CHECKLIST"),params(top=15))
+        steps.forEachIndexed { i, step ->
+            val row = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL; setPadding(dp(10),dp(9),dp(10),dp(9)); background=rounded(gamingBg,12).apply { setStroke(dp(1),gamingBorder) } }
+            row.addView(pill("%02d".format(i+1),gamingSurface,gamingAccent))
+            val copy=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(10),0,0,0) }
+            copy.addView(label(step.first,12f,gamingText,true));copy.addView(label(step.second,11f,gamingMuted,false),params(top=3));row.addView(copy,LinearLayout.LayoutParams(0,-2,1f));body.addView(row,params(top=6))
         }
-        val note = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(11), dp(10), dp(11), dp(10))
-            background = rounded(Color.rgb(26, 42, 40), 13)
-        }
-        note.addView(TextView(this).apply {
-            text = "ⓘ"
-            textSize = 18f
-            setTextColor(Color.rgb(142, 235, 112))
-        }, LinearLayout.LayoutParams(dp(28), -2))
-        note.addView(label(
-            "Sebelum file script menimpa asset, Ryuza akan menyimpan file lama yang cocok sebagai Backup_NamaScript.zip. Contoh: Backup_YSS_Collector.zip.",
-            9.5f, Color.rgb(220, 239, 226), false
-        ), LinearLayout.LayoutParams(0, -2, 1f))
-        guide.addView(note, params(top = 10))
-
-        val dontShowAgain = CheckBox(this).apply {
-            text = "Jangan tampilkan panduan ini lagi"
-            textSize = 10.5f
-            setTextColor(Color.rgb(220, 239, 226))
-            buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(142, 235, 112))
-            setPadding(0, dp(6), 0, 0)
-        }
-        guide.addView(dontShowAgain)
-
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Sebelum menggunakan Backup")
-            .setView(guide)
-            .setNegativeButton("NANTI", null)
-            .setPositiveButton("SAYA MENGERTI") { _, _ ->
-                if (dontShowAgain.isChecked) prefs.edit().putBoolean("backup_guide_dont_show", true).apply()
-            }
-            .create()
-        backupGuideDialog = dialog
-        dialog.setOnDismissListener { if (backupGuideDialog === dialog) backupGuideDialog = null }
-        presentPremiumDialog(dialog, widthDp = 380, dimAmount = 0.80f)
+        body.addView(label("Contoh: YSS Collector → Backup_YSS_Collector.zip. Tidak perlu backup manual.",11f,gamingAccent,false),params(top=12))
+        val footer=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        val dontShowAgain=CheckBox(this).apply { text="Jangan tampilkan panduan lagi"; textSize=11f; setTextColor(gamingMuted); buttonTintList=android.content.res.ColorStateList.valueOf(gamingAccent) }
+        footer.addView(dontShowAgain)
+        val actions=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+        actions.addView(makeSecondaryButton("NANTI") { dialog.dismiss() },LinearLayout.LayoutParams(0,dp(48),1f).apply { marginEnd=dp(5) })
+        actions.addView(primaryButton("SAYA MENGERTI  →") { if(dontShowAgain.isChecked) prefs.edit().putBoolean("backup_guide_dont_show",true).apply();dialog.dismiss() },LinearLayout.LayoutParams(0,dp(48),1.5f).apply { marginStart=dp(5) })
+        footer.addView(actions)
+        backupGuideDialog=dialog;dialog.setOnDismissListener { if(backupGuideDialog===dialog) backupGuideDialog=null }
+        motionPopup(dialog,body,footer)
     }
 
     private fun renderBackupList() {
@@ -4609,6 +4633,7 @@ class MainActivity : Activity() {
                     rowCard.addView(actions)
                     rowCard.addView(makeSecondaryButton("Ekspor salinan ZIP  ↗") { requestBackupExport(file) }.apply { isEnabled = manifest != null && !backupOperationInProgress }, params(top = 8))
                     host.addView(rowCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+                    if (selectedPage == 7) revealMotion(rowCard, host.childCount - 1)
                 }
             }
         }
@@ -4636,13 +4661,38 @@ class MainActivity : Activity() {
             showDynamicIsland("Backup tidak valid", "Arsip tidak dapat dibaca", kind = "error")
             return
         }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Pulihkan backup?")
-            .setMessage("${file.name}\n\n${manifest.entryCount} file • ${formatBytes(manifest.totalUncompressedBytes)}\n\nFile dengan path sama di folder assets akan ditimpa. File lain yang tidak ada di backup tidak dihapus.")
-            .setNegativeButton("BATAL", null)
-            .setPositiveButton("PULIHKAN") { _, _ -> startRestoreBackup(file) }
-            .create()
-        presentPremiumDialog(dialog, widthDp = 370, dimAmount = 0.78f)
+        val dialog=Dialog(this); dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val body=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        backupPopupHeader(body,"RECOVERY / CONFIRM","Pulihkan asset?",prefs.getString("backup_skin_name_${file.name}",null) ?: file.nameWithoutExtension.removePrefix("Backup_").replace('_',' '))
+        val summary=card();summary.addView(sectionTitle("ARSIP TERPILIH"));summary.addView(label(file.name,13f,gamingText,true),params(top=5));summary.addView(label("${manifest.entryCount} file  •  ${formatBytes(manifest.totalUncompressedBytes)}",12f,gamingAccent,true),params(top=7));body.addView(summary,params(top=12))
+        body.addView(label("File dengan path yang sama akan ditimpa. File lain yang tidak ada di backup tidak dihapus.",12f,gamingText,false),params(top=13))
+        body.addView(label("Ryuza memeriksa integritas arsip sebelum memulihkan asset. Tidak membuat ZIP backup tambahan.",11f,gamingMuted,false),params(top=8))
+        val footer=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        footer.addView(primaryButton("PULIHKAN ASSET  →") { dialog.dismiss(); startRestoreBackup(file) })
+        footer.addView(makeSecondaryButton("BATAL") { dialog.dismiss() },params(top=7))
+        motionPopup(dialog,body,footer,heightDp=440)
+    }
+
+    private data class RestoreMotion(val dialog: Dialog, val hud: MotionHudView, val title: TextView, val detail: TextView, val close: Button)
+    private fun openRestoreMotion(file: File): RestoreMotion {
+        restoreProgressDialog?.dismiss()
+        val dialog=Dialog(this);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);dialog.setCancelable(false);dialog.setCanceledOnTouchOutside(false)
+        val body=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER_HORIZONTAL }
+        body.addView(sectionTitle("BACKUP VAULT / LIVE RECOVERY"))
+        val hud=motionHud("progress","running");body.addView(hud,LinearLayout.LayoutParams(-1,dp(170)))
+        val title=label("Memeriksa backup…",19f,gamingText,true).apply { gravity=Gravity.CENTER }
+        val detail=label(file.name,12f,gamingMuted,false).apply { gravity=Gravity.CENTER; setLineSpacing(dp(3).toFloat(),1f) }
+        body.addView(title,params(top=5));body.addView(detail,params(top=8));body.addView(label("Jangan tutup paksa aplikasi saat proses berjalan.",11f,gamingMuted,false),params(top=15))
+        val footer=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        val close=primaryButton("SEDANG MEMPROSES…") { dialog.dismiss() }.apply { isEnabled=false; alpha=.55f };footer.addView(close)
+        restoreProgressDialog=dialog;dialog.setOnDismissListener { if(restoreProgressDialog===dialog) restoreProgressDialog=null }
+        motionPopup(dialog,body,footer,heightDp=435);return RestoreMotion(dialog,hud,title,detail,close)
+    }
+    private fun finishRestoreMotion(ui: RestoreMotion, success: Boolean, message: String) {
+        if (!ui.dialog.isShowing || isFinishing || isDestroyed) return
+        ui.hud.configure("progress",if(success) "success" else "error",if(success)100 else null)
+        ui.title.text=if(success) "Asset berhasil dipulihkan" else "Pemulihan gagal"
+        ui.detail.text=message;ui.close.text="TUTUP";ui.close.isEnabled=true;ui.close.alpha=1f;ui.dialog.setCancelable(true)
     }
 
     private fun startRestoreBackup(file: File) {
@@ -4653,6 +4703,7 @@ class MainActivity : Activity() {
             return
         }
         backupOperationInProgress = true
+        val restoreUi = openRestoreMotion(file)
         backupExecutor.execute {
             try {
                 val manifest = readBackupZipManifest(file, true)
@@ -4662,12 +4713,20 @@ class MainActivity : Activity() {
                 }
                 // restoreBackup already stages and verifies the archive, then keeps rollback
                 // files until every replacement succeeds. Do not create another visible ZIP.
+                mainHandler.post { if (restoreUi.dialog.isShowing) { restoreUi.title.text="Menyiapkan asset…";restoreUi.detail.text="Arsip lolos verifikasi. Menyiapkan pemulihan melalui Shizuku." } }
                 val restoreFd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
                 val callback = object : IExtractCallback.Stub() {
                     override fun onProgress(currentFile: Int, totalFiles: Int, bytesProcessed: Long, totalBytes: Long) {
                         val percent = if (totalBytes > 0L && bytesProcessed >= 0L) ((bytesProcessed * 100L) / totalBytes).toInt().coerceIn(0, 100) else null
                         val detail = if (totalFiles > 0) "$currentFile/$totalFiles file" else formatBytes(bytesProcessed)
-                        mainHandler.post { showDynamicIsland("Memulihkan asset", detail, percent, "recovery") }
+                        mainHandler.post {
+                            if (restoreUi.dialog.isShowing && !isDestroyed && !isFinishing) {
+                                restoreUi.title.text=if(totalFiles>0) "Memulihkan & memverifikasi…" else "Menyiapkan file sementara…"
+                                restoreUi.detail.text="$detail  •  ${formatBytes(bytesProcessed.coerceAtLeast(0L))}"
+                                restoreUi.hud.configure("progress","running",percent?.coerceAtMost(99))
+                                if(!activityInForeground) showDynamicIsland("Memulihkan asset", detail, percent?.coerceAtMost(99), "recovery")
+                            }
+                        }
                     }
                 }
                 val result = try {
@@ -4688,6 +4747,7 @@ class MainActivity : Activity() {
                 }
                 mainHandler.post {
                     backupOperationInProgress = false
+                    finishRestoreMotion(restoreUi,true,"$restoredFiles file • ${formatBytes(restoredBytes)} dipulihkan dan diverifikasi. Tidak ada arsip tambahan.")
                     showDynamicIsland("Pemulihan berhasil", "$restoredFiles file • ${formatBytes(restoredBytes)} dipulihkan dan diverifikasi", 100, "success", hideAfterMs = 3_500L)
                     addHistory(file.name, "Backup skin dipulihkan dan diverifikasi. Tidak membuat arsip tambahan.")
                     renderBackupList()
@@ -4696,6 +4756,7 @@ class MainActivity : Activity() {
                 mainHandler.post {
                     backupOperationInProgress = false
                     val message = error.message ?: error.javaClass.simpleName
+                    finishRestoreMotion(restoreUi,false,message)
                     showDynamicIsland("Pemulihan gagal", message.take(90), kind = "error", hideAfterMs = 5_000L)
                     addError("Restore backup", message)
                     renderBackupList()
@@ -4745,26 +4806,32 @@ class MainActivity : Activity() {
     }
 
     private fun confirmDeleteBackup(file: File) {
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Hapus backup?")
-            .setMessage("${file.name}\n\nArsip ini akan dihapus permanen. Jika skin masih terpasang, backup asli mungkin tidak dapat dibuat kembali.")
-            .setNegativeButton("BATAL", null)
-            .setPositiveButton("HAPUS") { _, _ ->
-                if (isExtracting || backupOperationInProgress) return@setPositiveButton
-                backupOperationInProgress = true
+        if (isExtracting || backupOperationInProgress) return
+        val dialog=Dialog(this);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val body=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        val hud=backupPopupHeader(body,"BACKUP VAULT / DELETE","Hapus backup?",file.name)
+        hud.configure("shield","error")
+        body.addView(label("Arsip akan dihapus permanen. Jika skin masih terpasang, salinan asset asli mungkin tidak dapat dibuat kembali.",12f,gamingText,false),params(top=14))
+        val footer=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        footer.addView(primaryButton("HAPUS PERMANEN") {
+            dialog.dismiss()
+            if (!isExtracting && !backupOperationInProgress) {
+                backupOperationInProgress=true
                 backupExecutor.execute {
-                    val deleted = try { file.canonicalFile.parentFile == backupDirectory().canonicalFile && file.delete() } catch (_: Exception) { false }
+                    val deleted=try { file.canonicalFile.parentFile==backupDirectory().canonicalFile && file.delete() } catch (_:Exception) { false }
                     mainHandler.post {
-                        backupOperationInProgress = false
-                        if (deleted) prefs.edit().remove("backup_skin_name_${file.name}").apply()
-                        showDynamicIsland(if (deleted) "Backup dihapus" else "Backup gagal dihapus",
-                            file.name.take(65), kind = if (deleted) "success" else "error", hideAfterMs = 2_800L)
-                        renderBackupList()
+                        backupOperationInProgress=false
+                        if(deleted) prefs.edit().remove("backup_skin_name_${file.name}").apply()
+                        if(!isFinishing && !isDestroyed) {
+                            showDynamicIsland(if(deleted) "Backup dihapus" else "Backup gagal dihapus",file.name.take(65),kind=if(deleted) "success" else "error",hideAfterMs=2800L)
+                            renderBackupList()
+                        }
                     }
                 }
             }
-            .create()
-        presentPremiumDialog(dialog, widthDp = 360, dimAmount = 0.75f)
+        }.apply { background=rounded(Color.rgb(105,43,48),12);setTextColor(Color.rgb(255,223,224)) })
+        footer.addView(makeSecondaryButton("BATAL") { dialog.dismiss() },params(top=7))
+        motionPopup(dialog,body,footer,heightDp=350)
     }
 
     private fun createSettingsPage(): View {
@@ -4819,6 +4886,17 @@ class MainActivity : Activity() {
         }
         hapticRow.addView(hapticSwitch)
         appearanceCard.addView(hapticRow)
+        appearanceCard.addView(sectionTitle("MOTION ENGINE"),params(top=15))
+        val qualityDescription=label("",11f,gamingMuted,false)
+        val modes=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+        val buttons=mutableListOf<Button>()
+        fun refreshMotionMode() {
+            val current=motionQuality()
+            qualityDescription.text=when(current) { "Lite" -> "Efek HUD statis dan transisi baru minimal."; "Ultra" -> "HUD hingga 60 fps dan partikel sukses."; else -> "HUD 30 fps dan transisi halus." }
+            buttons.forEach { b -> val active=b.text.toString()==current;b.background=rounded(if(active)gamingAccent else gamingBg,11).apply { setStroke(dp(1),gamingBorder) };b.setTextColor(if(active)gamingBg else gamingText) }
+        }
+        listOf("Lite","Smooth","Ultra").forEach { mode -> val b=makeSecondaryButton(mode) { prefs.edit().putString("motion_quality",mode).apply();refreshMotionMode();homeHud?.invalidate();if(!motionEnabled())stopHomeLogoAnimations() };buttons.add(b);modes.addView(b,LinearLayout.LayoutParams(0,dp(44),1f).apply { marginEnd=dp(3) }) }
+        appearanceCard.addView(modes,params(top=7));appearanceCard.addView(qualityDescription,params(top=7));refreshMotionMode()
         // Appearance follows account.
 
         val accessCard = card()
@@ -4885,6 +4963,8 @@ class MainActivity : Activity() {
         panel.addView(sectionTitle("ENGINE / LIVE DIAGNOSTICS"))
         panel.addView(label("Shizuku Doctor", 24f, gamingText, true), params(top = 5))
         panel.addView(label("Periksa kondisi aktual client, izin, binder, dan folder assets.", 12f, gamingMuted, false), params(top = 6))
+        val radar = motionHud("radar", "idle")
+        panel.addView(radar,LinearLayout.LayoutParams(-1,dp(112)))
         val results = label("", 13f, gamingText, false).apply { typeface = Typeface.MONOSPACE; setLineSpacing(dp(4).toFloat(), 1f); setPadding(dp(12), dp(12), dp(12), dp(12)); background = rounded(gamingBg, 12) }
         panel.addView(results, params(top = 12))
         val lastError = diagnosticLastErrorMessage.take(200)
@@ -4900,11 +4980,12 @@ class MainActivity : Activity() {
             val binder = remote?.asBinder()?.isBinderAlive == true
             val prefix = "CLIENT    ${if (installed) "OK" else "FAIL"}\nSERVER    ${if (server) "ONLINE" else "OFFLINE"}\nIZIN      ${if (permission) "GRANTED" else "DENIED"}\nBINDER    ${if (binder) "CONNECTED" else "OFFLINE"}"
             results.text = prefix
-            if (!installed || !server || !permission || !binder || remote == null) { results.append("\nASSET     BELUM DIUJI"); return }
-            if (isExtracting || backupOperationInProgress) { results.append("\nASSET     TUNGGU PROSES SELESAI"); return }
+            if (!installed || !server || !permission || !binder || remote == null) { results.append("\nASSET     BELUM DIUJI"); radar.configure("radar","error"); return }
+            if (isExtracting || backupOperationInProgress) { results.append("\nASSET     TUNGGU PROSES SELESAI"); radar.configure("radar","idle"); return }
             test.isEnabled = false
+            radar.configure("radar","running")
             results.append("\nENGINE    TESTING…")
-            mainHandler.postDelayed({ if (dialog.isShowing && request == token) { token++; test.isEnabled = true; results.text = "$prefix\nENGINE    TIMEOUT\nASSET     BELUM TERVERIFIKASI" } }, 12_000L)
+            mainHandler.postDelayed({ if (dialog.isShowing && request == token) { token++; test.isEnabled = true; radar.configure("radar","error"); results.text = "$prefix\nENGINE    TIMEOUT\nASSET     BELUM TERVERIFIKASI" } }, 12_000L)
             Thread({
                 val output = try { if (remote.ping()) remote.probeAssetAccess(destination) else "Extractor tidak merespons" } catch (error: Exception) { error.message ?: error.javaClass.simpleName }
                 mainHandler.post {
@@ -4912,6 +4993,7 @@ class MainActivity : Activity() {
                     token++
                     test.isEnabled = true
                     val verified = output == "OK" && remote === extractService && storageSetupPermissionGranted() && storageSetupClientInstalled() && remote.asBinder().isBinderAlive
+                    radar.configure("radar",if(verified) "success" else "error")
                     results.text = "$prefix\nASSET     ${if (verified) "READ/WRITE OK" else "GAGAL / BERUBAH"}\n${if (verified) "File uji dibaca dan dihapus." else output.take(220)}"
                 }
             }, "ryuza-gaming-doctor").start()
@@ -4982,6 +5064,8 @@ class MainActivity : Activity() {
             navItems.add(item)
         }
         host.addView(dock, FrameLayout.LayoutParams(-1, dp(72), Gravity.CENTER))
+        navMotionIndicator=View(this).apply { background=rounded(gamingAccent,3); importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO; alpha=0f }
+        host.addView(navMotionIndicator,FrameLayout.LayoutParams(dp(26),dp(3),Gravity.BOTTOM or Gravity.LEFT).apply { bottomMargin=dp(1) })
         return host
     }
 
@@ -4998,9 +5082,8 @@ class MainActivity : Activity() {
             page.alpha = 1f; page.translationY = 0f
         }
         val newPage = pageViews[index]
-        newPage.alpha = 0.82f
-        newPage.translationY = dp(7).toFloat()
-        newPage.animate().alpha(1f).translationY(0f).setDuration(210L).setInterpolator(DecelerateInterpolator()).start()
+        revealMotion(newPage)
+        if (index == 0) homeHud?.invalidate()
         updateNavigationSelection()
         if (index == 0) {
             startHomeLogoAnimations()
@@ -5009,6 +5092,7 @@ class MainActivity : Activity() {
             stopHomeLogoAnimations()
             mainHandler.removeCallbacks(homeGreetingUpdater)
         }
+        if(index == 1 && motionQuality() != "Ultra") renderCatalogList()
         if (index == 2) scanDownloadZipFiles()
         if (index == 7) {
             renderBackupList()
@@ -5027,15 +5111,25 @@ class MainActivity : Activity() {
                 setStroke(dp(1), Color.rgb(142, 235, 112))
             } else rounded(Color.TRANSPARENT, 15)
             item.animate().cancel()
-            item.animate().scaleX(if (selected) 1.025f else 1f).scaleY(if (selected) 1.025f else 1f)
+            item.animate().scaleX(if (selected && motionEnabled()) 1.025f else 1f).scaleY(if (selected && motionEnabled()) 1.025f else 1f)
                 .alpha(if (selected) 1f else 0.78f)
-                .setDuration(150L).setInterpolator(DecelerateInterpolator()).start()
+                .setDuration(if(motionEnabled()) 180L else 0L).setInterpolator(DecelerateInterpolator()).start()
             val icon = item.getChildAt(0) as? ImageView
             val caption = item.getChildAt(1) as? TextView
             icon?.imageTintList = android.content.res.ColorStateList.valueOf(
                 if (selected) gamingBg else Color.rgb(153, 183, 169)
             )
             caption?.setTextColor(if (selected) gamingBg else Color.rgb(153, 183, 169))
+            if (selected) navMotionIndicator?.let { indicator ->
+                indicator.post {
+                    if(navMotionIndicator !== indicator || !indicator.isAttachedToWindow || !(navigationPageIndices.getOrNull(index)==selectedPage || (navigationPageIndices.getOrNull(index)==-1 && selectedPage in listOf(4,5,6)))) return@post
+                    val dock=item.parent as? View ?: return@post
+                    val target=dock.left+item.left+(item.width-indicator.width)/2f-indicator.left
+                    indicator.animate().cancel()
+                    if(indicator.alpha==0f || !motionEnabled()) { indicator.translationX=target; indicator.alpha=1f }
+                    else indicator.animate().translationX(target).setDuration(230L).setInterpolator(DecelerateInterpolator()).start()
+                }
+            }
         }
     }
 
@@ -5847,6 +5941,8 @@ class MainActivity : Activity() {
             setPadding(dp(2), dp(3), dp(2), dp(14))
         }, LinearLayout.LayoutParams(-1, -2))
 
+        installHud = motionHud("progress","running")
+        panel.addView(installHud,LinearLayout.LayoutParams(-1,dp(126)))
         val progressHeading = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -5953,7 +6049,7 @@ class MainActivity : Activity() {
         dialog.setOnDismissListener {
             installProgressTimerRunnable?.let { mainHandler.removeCallbacks(it) }
             installProgressTimerRunnable = null
-            if (installProgressDialog === dialog) installProgressDialog = null
+            if (installProgressDialog === dialog) { installProgressDialog = null; installHud = null }
         }
         dialog.show()
         dialog.window?.apply {
@@ -5969,12 +6065,7 @@ class MainActivity : Activity() {
             setLayout(minOf(dp(430), maxWidth), minOf(dp(650), (resources.displayMetrics.heightPixels - dp(38)).coerceAtLeast(dp(250))))
             applyImmersiveToWindow(this)
         }
-        panel.alpha = 0f
-        panel.scaleX = 0.96f
-        panel.scaleY = 0.96f
-        panel.translationY = dp(10).toFloat()
-        panel.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
-            .setDuration(260L).setInterpolator(DecelerateInterpolator()).start()
+        revealMotion(panel)
 
         installProgressDialog = dialog
         appendInstallLog("SCAN", "Booting Ryuza Install Engine · ${fileName.take(48)}")
@@ -6038,10 +6129,11 @@ class MainActivity : Activity() {
             installProgressHeadline?.text = headline
             installProgressDetail?.text = detail
             val waitingForCounts = !failed && (status == "INITIALIZING" || headline == "Memeriksa asset lama…" || headline == "Menyiapkan ekstraksi…")
+            installHud?.configure("progress",when { failed -> "error"; status=="COMPLETED" -> "success"; else -> "running" },if(waitingForCounts || failed) null else safePercent)
             installProgressPercent?.text = if (waitingForCounts) "…" else "$safePercent%"
             installProgressPercent?.setTextColor(if (failed) Color.rgb(255, 150, 155) else gamingAccent)
             installProgressBar?.isIndeterminate = waitingForCounts
-            if (!waitingForCounts) installProgressBar?.setProgress(safePercent, true)
+            if (!waitingForCounts) installProgressBar?.setProgress(safePercent, motionEnabled())
             installProgressStageDots.forEachIndexed { index, dot ->
                 val complete = status == "COMPLETED" || (index < stageIndex)
                 val active = status != "COMPLETED" && index == stageIndex
@@ -7265,6 +7357,7 @@ class MainActivity : Activity() {
         setPadding(dp(15), dp(10), dp(15), dp(10))
         stateListAnimator = null
         setOnTouchListener { view, event ->
+            if (!motionEnabled()) return@setOnTouchListener false
             when (event.action) {
                 android.view.MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.985f).scaleY(0.985f).setDuration(75L).start()
                 android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f).setDuration(145L).setInterpolator(DecelerateInterpolator()).start()
@@ -7288,6 +7381,7 @@ class MainActivity : Activity() {
         }
         stateListAnimator = null
         setOnTouchListener { view, event ->
+            if (!motionEnabled()) return@setOnTouchListener false
             when (event.action) {
                 android.view.MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.99f).scaleY(0.99f).setDuration(75L).start()
                 android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f)
