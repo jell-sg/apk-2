@@ -131,6 +131,27 @@ class MainActivity : Activity() {
     private var patchProgressPercent: TextView? = null
     private var patchProgressStatus: TextView? = null
     private var patchProgressDetail: TextView? = null
+
+    // Dedicated, image-free installation sheet inspired by the supplied reference.
+    // It replaces the old small progress area while an actual script installation runs.
+    private var installProgressDialog: Dialog? = null
+    private var installProgressStatusBadge: TextView? = null
+    private var installProgressTimerText: TextView? = null
+    private var installProgressFileTitle: TextView? = null
+    private var installProgressHeadline: TextView? = null
+    private var installProgressDetail: TextView? = null
+    private var installProgressPercent: TextView? = null
+    private var installProgressBar: ProgressBar? = null
+    private var installProgressLogText: TextView? = null
+    private var installProgressLogScroll: ScrollView? = null
+    private var installProgressCloseButton: Button? = null
+    private val installProgressStageDots = mutableListOf<TextView>()
+    private val installProgressStageLabels = mutableListOf<TextView>()
+    private val installProgressLogLines = mutableListOf<String>()
+    private var installProgressStartedAt = 0L
+    private var installCurrentStageIndex = 0
+    private var installProgressTimerRunnable: Runnable? = null
+    private var installProgressLastLogAt = 0L
     // A persistent Dynamic Island-style activity pill. It is a normal in-app overlay,
     // not an Android status-bar replacement or a privileged system overlay.
     private var dynamicIslandContainer: LinearLayout? = null
@@ -646,6 +667,10 @@ class MainActivity : Activity() {
         try { patchDownloadExecutor.shutdownNow() } catch (_: Exception) { }
         patchProgressDialog?.dismiss()
         patchProgressDialog = null
+        installProgressTimerRunnable?.let { mainHandler.removeCallbacks(it) }
+        installProgressTimerRunnable = null
+        installProgressDialog?.dismiss()
+        installProgressDialog = null
         resultPopupDialog?.dismiss()
         resultPopupDialog = null
         Shizuku.removeRequestPermissionResultListener(permissionListener)
@@ -5757,6 +5782,356 @@ class MainActivity : Activity() {
         startExtraction(overwriteExisting)
     }
 
+    /** Build the clean installation sheet based on the reference screenshot, without any hero image. */
+    private fun showInstallProgressDialog(fileName: String) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { showInstallProgressDialog(fileName) }
+            return
+        }
+        if (isFinishing || isDestroyed) return
+        installProgressDialog?.dismiss()
+        installProgressStageDots.clear()
+        installProgressStageLabels.clear()
+        installProgressLogLines.clear()
+        installCurrentStageIndex = 0
+        installProgressStartedAt = SystemClock.elapsedRealtime()
+        installProgressLastLogAt = 0L
+
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.setCancelable(false)
+        dialog.setCanceledOnTouchOutside(false)
+
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(18), dp(18), dp(18), dp(16))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(250, 252, 251))
+                cornerRadius = dp(34).toFloat()
+                setStroke(dp(1), Color.rgb(194, 218, 204))
+            }
+            elevation = dp(22).toFloat()
+        }
+
+        fun text(value: String, size: Float, color: Int, bold: Boolean = false): TextView = TextView(this).apply {
+            this.text = value
+            textSize = size
+            setTextColor(color)
+            typeface = Typeface.create(if (bold) "sans-serif-medium" else "sans-serif", if (bold) Typeface.BOLD else Typeface.NORMAL)
+            includeFontPadding = true
+        }
+        fun capsule(value: String, backgroundColor: Int, foregroundColor: Int): TextView = TextView(this).apply {
+            this.text = value
+            textSize = 9f
+            setTextColor(foregroundColor)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            letterSpacing = 0.035f
+            setPadding(dp(11), dp(7), dp(11), dp(7))
+            background = GradientDrawable().apply {
+                setColor(backgroundColor)
+                cornerRadius = dp(22).toFloat()
+                setStroke(dp(1), Color.argb(35, Color.red(foregroundColor), Color.green(foregroundColor), Color.blue(foregroundColor)))
+            }
+        }
+
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val statusBadge = capsule("●  INJECTING", Color.rgb(225, 244, 233), Color.rgb(20, 117, 65))
+        val timerBadge = capsule("◷  0.0s", Color.rgb(238, 243, 246), Color.rgb(43, 61, 75))
+        installProgressStatusBadge = statusBadge
+        installProgressTimerText = timerBadge
+        topRow.addView(statusBadge, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(8) })
+        topRow.addView(timerBadge)
+        panel.addView(topRow, LinearLayout.LayoutParams(-1, -2))
+
+        val fileTitle = text(fileName, 19f, Color.rgb(24, 34, 43), true).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(dp(2), dp(13), dp(2), 0)
+        }
+        installProgressFileTitle = fileTitle
+        panel.addView(fileTitle, LinearLayout.LayoutParams(-1, -2))
+        panel.addView(text("RYUZA INSTALL ENGINE  ·  SHIZUKU", 9f, Color.rgb(100, 116, 128), true).apply {
+            letterSpacing = 0.095f
+            setPadding(dp(2), dp(3), dp(2), dp(14))
+        }, LinearLayout.LayoutParams(-1, -2))
+
+        val progressHeading = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val headingColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val headlineView = text("Initializing engine...", 15f, Color.rgb(27, 39, 48), true)
+        val detailView = text("Shizuku Engine  ·  Preparing assets", 11f, Color.rgb(101, 113, 123), false)
+        installProgressHeadline = headlineView
+        installProgressDetail = detailView
+        headingColumn.addView(headlineView)
+        headingColumn.addView(detailView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(3) })
+        val percentView = text("5%", 26f, Color.rgb(25, 125, 72), true).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
+        installProgressPercent = percentView
+        progressHeading.addView(headingColumn, LinearLayout.LayoutParams(0, -2, 1f))
+        progressHeading.addView(percentView, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
+        panel.addView(progressHeading, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
+
+        val installBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 5
+            isIndeterminate = false
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(22, 128, 73))
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(228, 235, 231))
+        }
+        installProgressBar = installBar
+        panel.addView(installBar, LinearLayout.LayoutParams(-1, dp(8)).apply { topMargin = dp(12) })
+
+        val stageRail = FrameLayout(this).apply {
+            setPadding(0, dp(17), 0, dp(13))
+        }
+        val stageConnector = View(this).apply {
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(224, 231, 227))
+                cornerRadius = dp(3).toFloat()
+            }
+        }
+        stageRail.addView(stageConnector, FrameLayout.LayoutParams(-1, dp(2), Gravity.TOP).apply {
+            topMargin = dp(31)
+            leftMargin = dp(40)
+            rightMargin = dp(40)
+        })
+        val stageCells = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val stageNames = listOf("Scan", "Patch", "Tables", "Deploy")
+        stageNames.forEachIndexed { index, stageName ->
+            val cell = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
+            val dot = TextView(this).apply {
+                text = if (index == 0) "●" else "•"
+                textSize = if (index == 0) 14f else 13f
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                setTextColor(if (index == 0) Color.WHITE else Color.rgb(145, 157, 165))
+                background = GradientDrawable().apply {
+                    setColor(if (index == 0) Color.rgb(24, 132, 76) else Color.rgb(239, 243, 241))
+                    cornerRadius = dp(22).toFloat()
+                    setStroke(dp(1), if (index == 0) Color.rgb(24, 132, 76) else Color.rgb(224, 231, 227))
+                }
+                layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
+            }
+            val label = text(stageName, 10f, if (index == 0) Color.rgb(29, 44, 36) else Color.rgb(123, 135, 143), index == 0).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, dp(5), 0, 0)
+            }
+            installProgressStageDots.add(dot)
+            installProgressStageLabels.add(label)
+            cell.addView(dot)
+            cell.addView(label)
+            stageCells.addView(cell, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        stageRail.addView(stageCells, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+        panel.addView(stageRail, LinearLayout.LayoutParams(-1, -2))
+
+        val logCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(239, 244, 247))
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.rgb(207, 219, 224))
+            }
+        }
+        val logHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val lights = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        listOf(Color.rgb(235, 84, 84), Color.rgb(240, 174, 44), Color.rgb(49, 184, 111)).forEach { color ->
+            val light = View(this).apply {
+                background = GradientDrawable().apply { setColor(color); cornerRadius = dp(8).toFloat() }
+                layoutParams = LinearLayout.LayoutParams(dp(9), dp(9)).apply { rightMargin = dp(5) }
+            }
+            lights.addView(light)
+        }
+        logHeader.addView(lights)
+        logHeader.addView(text("ENGINE LOG", 9f, Color.rgb(70, 83, 94), true).apply {
+            typeface = Typeface.create("monospace", Typeface.BOLD)
+            letterSpacing = 0.08f
+            setPadding(dp(7), 0, 0, 0)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        logHeader.addView(capsule("●  SHIZUKU", Color.rgb(222, 239, 232), Color.rgb(24, 112, 73)))
+        logCard.addView(logHeader)
+
+        val logTextView = text("00.0s  [SCAN]  Booting Ryuza Install Engine...", 10f, Color.rgb(67, 83, 96), false).apply {
+            typeface = Typeface.create("monospace", Typeface.NORMAL)
+            setLineSpacing(dp(3).toFloat(), 1.02f)
+            setPadding(0, dp(12), 0, dp(4))
+            gravity = Gravity.TOP or Gravity.START
+        }
+        installProgressLogText = logTextView
+        val logScroll = ScrollView(this).apply {
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            addView(logTextView, ViewGroup.LayoutParams(-1, -1))
+        }
+        installProgressLogScroll = logScroll
+        logCard.addView(logScroll, LinearLayout.LayoutParams(-1, dp(142)))
+        panel.addView(logCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+
+        val closeButton = Button(this).apply {
+            text = "TUTUP"
+            isAllCaps = false
+            textSize = 12f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.rgb(22, 126, 72), Color.rgb(36, 153, 91))).apply { cornerRadius = dp(18).toFloat() }
+            minHeight = dp(46)
+            visibility = View.GONE
+            setOnClickListener { installProgressDialog?.dismiss() }
+        }
+        installProgressCloseButton = closeButton
+        panel.addView(closeButton, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(12) })
+
+        dialog.setContentView(panel)
+        dialog.setOnDismissListener {
+            installProgressTimerRunnable?.let { mainHandler.removeCallbacks(it) }
+            installProgressTimerRunnable = null
+            if (installProgressDialog === dialog) installProgressDialog = null
+        }
+        dialog.show()
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0.48f)
+            attributes = attributes.apply {
+                gravity = Gravity.CENTER
+                dimAmount = 0.48f
+                windowAnimations = android.R.style.Animation_Dialog
+            }
+            val maxWidth = (resources.displayMetrics.widthPixels - dp(34)).coerceAtLeast(dp(280))
+            setLayout(minOf(dp(430), maxWidth), WindowManager.LayoutParams.WRAP_CONTENT)
+            applyImmersiveToWindow(this)
+        }
+        panel.alpha = 0f
+        panel.scaleX = 0.96f
+        panel.scaleY = 0.96f
+        panel.translationY = dp(10).toFloat()
+        panel.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+            .setDuration(260L).setInterpolator(DecelerateInterpolator()).start()
+
+        installProgressDialog = dialog
+        appendInstallLog("SCAN", "Booting Ryuza Install Engine · ${fileName.take(48)}")
+        updateInstallProgress(0, "INITIALIZING", "Initializing engine...", "Shizuku Engine  ·  Preparing assets", 5)
+        val timer = object : Runnable {
+            override fun run() {
+                if (installProgressDialog !== dialog || !dialog.isShowing) return
+                val elapsed = ((SystemClock.elapsedRealtime() - installProgressStartedAt) / 1000f).coerceAtLeast(0f)
+                installProgressTimerText?.text = "◷  ${String.format(Locale.US, "%.1f", elapsed)}s"
+                mainHandler.postDelayed(this, 250L)
+            }
+        }
+        installProgressTimerRunnable = timer
+        mainHandler.post(timer)
+    }
+
+    private fun appendInstallLog(tag: String, message: String, force: Boolean = false) {
+        val action = Runnable {
+            if (installProgressDialog?.isShowing != true) return@Runnable
+            val now = SystemClock.elapsedRealtime()
+            if (!force && now - installProgressLastLogAt < 850L) return@Runnable
+            installProgressLastLogAt = now
+            val elapsed = ((now - installProgressStartedAt) / 1000f).coerceAtLeast(0f)
+            val line = "${String.format(Locale.US, "%04.1f", elapsed)}s  [${tag.uppercase(Locale.US)}]  ${message.replace('\n', ' ').take(112)}"
+            installProgressLogLines.add(line)
+            while (installProgressLogLines.size > 8) installProgressLogLines.removeAt(0)
+            installProgressLogText?.text = installProgressLogLines.joinToString("\n\n")
+            installProgressLogScroll?.post { installProgressLogScroll?.fullScroll(View.FOCUS_DOWN) }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) action.run() else mainHandler.post(action)
+    }
+
+    private fun updateInstallProgress(
+        stageIndex: Int,
+        status: String,
+        headline: String,
+        detail: String,
+        percent: Int,
+        logTag: String? = null,
+        logMessage: String? = null,
+        failed: Boolean = false
+    ) {
+        val action = Runnable {
+            if (installProgressDialog?.isShowing != true) return@Runnable
+            val safePercent = percent.coerceIn(0, 100)
+            installCurrentStageIndex = stageIndex.coerceIn(0, 3)
+            installProgressStatusBadge?.text = when (status) {
+                "COMPLETED" -> "●  COMPLETE"
+                "FAILED" -> "●  ERROR"
+                "BACKUP" -> "●  BACKUP"
+                else -> "●  INJECTING"
+            }
+            val badgeBg = if (failed) Color.rgb(255, 232, 234) else if (status == "COMPLETED") Color.rgb(225, 244, 233) else Color.rgb(225, 242, 234)
+            val badgeFg = if (failed) Color.rgb(185, 45, 55) else Color.rgb(20, 117, 65)
+            installProgressStatusBadge?.setTextColor(badgeFg)
+            installProgressStatusBadge?.background = GradientDrawable().apply {
+                setColor(badgeBg); cornerRadius = dp(22).toFloat(); setStroke(dp(1), Color.argb(35, Color.red(badgeFg), Color.green(badgeFg), Color.blue(badgeFg)))
+            }
+            installProgressHeadline?.text = headline
+            installProgressDetail?.text = detail
+            installProgressPercent?.text = "$safePercent%"
+            installProgressPercent?.setTextColor(if (failed) Color.rgb(193, 54, 64) else Color.rgb(25, 125, 72))
+            installProgressBar?.setProgress(safePercent, true)
+            installProgressStageDots.forEachIndexed { index, dot ->
+                val complete = status == "COMPLETED" || (!failed && index < stageIndex)
+                val active = status != "COMPLETED" && index == stageIndex
+                val errorStage = failed && index == stageIndex
+                val dotColor = when {
+                    errorStage -> Color.rgb(190, 48, 60)
+                    complete || active -> Color.rgb(24, 132, 76)
+                    else -> Color.rgb(239, 243, 241)
+                }
+                val textColor = if (complete || active || errorStage) Color.WHITE else Color.rgb(145, 157, 165)
+                dot.text = if (complete) "✓" else if (errorStage) "!" else if (active) "●" else "•"
+                dot.setTextColor(textColor)
+                dot.textSize = if (active || errorStage) 12f else 11f
+                dot.background = GradientDrawable().apply {
+                    setColor(dotColor)
+                    cornerRadius = dp(22).toFloat()
+                    setStroke(dp(if (active || errorStage) 2 else 1), dotColor.takeIf { complete || active || errorStage } ?: Color.rgb(224, 231, 227))
+                }
+            }
+            installProgressStageLabels.forEachIndexed { index, labelView ->
+                val selected = status == "COMPLETED" || (!failed && index <= stageIndex) || (failed && index < stageIndex)
+                labelView.setTextColor(when { failed && index == stageIndex -> Color.rgb(190, 48, 60); selected -> Color.rgb(29, 91, 57); else -> Color.rgb(123, 135, 143) })
+                labelView.typeface = Typeface.create("sans-serif", if (index == stageIndex && status != "COMPLETED") Typeface.BOLD else Typeface.NORMAL)
+            }
+            installProgressCloseButton?.visibility = if (failed) View.VISIBLE else View.GONE
+            if (logTag != null && logMessage != null) appendInstallLog(logTag, logMessage, force = true)
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) action.run() else mainHandler.post(action)
+    }
+
+    private fun finishInstallProgress(success: Boolean, message: String) {
+        installProgressTimerRunnable?.let { mainHandler.removeCallbacks(it) }
+        installProgressTimerRunnable = null
+        if (success) {
+            updateInstallProgress(3, "COMPLETED", "Installation complete", message, 100, "DEPLOY", message, false)
+            val current = installProgressDialog
+            if (current != null) mainHandler.postDelayed({
+                if (installProgressDialog === current && current.isShowing) current.dismiss()
+            }, 2_600L)
+        } else {
+            updateInstallProgress(installCurrentStageIndex, "FAILED", "Installation failed", message, installProgressBar?.progress ?: 0, "ERROR", message, true)
+        }
+    }
+
     private fun startExtraction(overwriteExisting: Boolean) {
         val source = zipUri ?: return
         val service = extractService ?: run {
@@ -5782,7 +6157,8 @@ class MainActivity : Activity() {
         setFolderChecksEnabled(false)
         progressBar.progress = 0
         progressText.text = "Menyiapkan ekstraksi…"
-        showDynamicIsland("Memasang script", File(zipName).name.take(58), 0, "working")
+        hideDynamicIsland()
+        showInstallProgressDialog(File(zipName).name)
         setStatus(if (overwriteExisting) "Backup file lama akan dibuat terlebih dahulu, lalu script dipasang…" else "Script dipasang tanpa menimpa file lama…", true)
         tapFeedback(extractButton)
         val selectedJson = JSONArray().apply { selectedFolders.forEach { put(it) } }.toString()
@@ -5800,8 +6176,8 @@ class MainActivity : Activity() {
                 if (overwriteExisting) {
                     backupStageActive = true
                     runOnUiThread {
-                        showDynamicIsland("Memindai asset lama", "Mencocokkan path ZIP dengan folder assets", 0, "backup")
                         progressText.text = "Memeriksa file lama yang akan ditimpa…"
+                        updateInstallProgress(0, "BACKUP", "Scanning existing assets...", "Mencocokkan path ZIP dengan folder assets", 5, "SCAN", "Matching ZIP paths with current assets", true)
                     }
                     val backupSummaryResult = createVerifiedScriptBackup(
                         service = service,
@@ -5820,7 +6196,8 @@ class MainActivity : Activity() {
                             val detail = if (totalBytes > 0L) "${formatBytes(bytesProcessed)} / ${formatBytes(totalBytes)}" else "$currentFile / $totalFiles file"
                             progressBar.progress = percent
                             progressText.text = "Backup asset lama • $detail"
-                            showDynamicIsland("Mencadangkan asset lama", "$currentFile/$totalFiles file • $detail", percent, "backup")
+                            val overall = (5 + (percent * 0.20f)).toInt().coerceIn(5, 25)
+                            updateInstallProgress(1, "BACKUP", "Backing up previous assets...", "$currentFile / $totalFiles file  ·  $detail", overall, if (currentFile == 1) "BACKUP" else null, if (currentFile == 1) "Creating verified backup before replacing existing files" else null)
                         }
                     }
                     backupSummary = backupSummaryResult
@@ -5831,24 +6208,26 @@ class MainActivity : Activity() {
                         val backupName = backupSummaryResult.optString("backupName")
                         runOnUiThread {
                             if (!isFinishing && !isDestroyed) {
-                                if (backupSummaryResult.optBoolean("reusedExisting", false)) {
-                                    showDynamicIsland("Backup sudah tersedia", "$backedFiles file • arsip identik digunakan kembali", 100, "success", hideAfterMs = 1_900L)
+                                val backupDetail = if (backupSummaryResult.optBoolean("reusedExisting", false)) {
+                                    "$backedFiles file  ·  Backup identik digunakan kembali"
                                 } else {
-                                    showDynamicIsland("Backup terverifikasi", "$backedFiles file • $backupSize tersimpan", 100, "success", hideAfterMs = 1_700L)
+                                    "$backedFiles file  ·  $backupSize tersimpan dan terverifikasi"
                                 }
+                                updateInstallProgress(1, "BACKUP", "Backup verified", backupDetail, 25, "BACKUP", backupDetail, false)
                             }
                         }
                         Log.i("RyuzaBackup", "Verified backup saved: $backupName ($backedFiles files, $backupSize)")
                     } else {
                         runOnUiThread {
                             if (!isFinishing && !isDestroyed) {
-                                showDynamicIsland("Tidak ada asset lama", "Backup tidak diperlukan; lanjut memasang", 100, "success", hideAfterMs = 1_300L)
+                                updateInstallProgress(1, "BACKUP", "No existing asset to replace", "Backup tidak diperlukan; pemasangan aman dilanjutkan", 25, "BACKUP", "No matching old assets found; backup skipped", false)
                             }
                         }
                     }
                 }
 
                 var lastUiUpdate = 0L
+                var lastInstallLogAt = 0L
                 val callback = object : IExtractCallback.Stub() {
                     override fun onProgress(currentFile: Int, totalFiles: Int, bytesProcessed: Long, totalBytes: Long) {
                         val now = SystemClock.elapsedRealtime()
@@ -5867,11 +6246,28 @@ class MainActivity : Activity() {
                             progressBar.progress = percent
                             val byteDetail = if (totalBytes > 0L) "${formatBytes(bytesProcessed)} / ${formatBytes(totalBytes)}" else formatBytes(bytesProcessed)
                             progressText.text = "$percent%  •  $currentFile / $totalFiles file  •  $byteDetail diproses"
-                            showDynamicIsland(
-                                "Memasang script",
-                                "$currentFile/$totalFiles file • ${formatBytes(bytesProcessed)}",
-                                percent,
-                                "working"
+                            val overallPercent = (25 + (percent * 0.70f)).toInt().coerceIn(25, 95)
+                            val step = when {
+                                overallPercent < 35 -> 1
+                                overallPercent < 78 -> 2
+                                else -> 3
+                            }
+                            val stageTitle = when (step) {
+                                1 -> "Patching asset files..."
+                                2 -> "Writing asset tables..."
+                                else -> "Deploying files..."
+                            }
+                            val shouldLogProgress = now - lastInstallLogAt >= 1_000L
+                            if (shouldLogProgress) lastInstallLogAt = now
+                            updateInstallProgress(
+                                step,
+                                "INJECTING",
+                                stageTitle,
+                                "$currentFile / $totalFiles file  ·  $byteDetail",
+                                overallPercent,
+                                if (shouldLogProgress) "PATCH" else null,
+                                if (shouldLogProgress) "Writing files through Shizuku engine" else null,
+                                false
                             )
                         }
                     }
@@ -5895,13 +6291,7 @@ class MainActivity : Activity() {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     progressBar.progress = 100
                     progressText.text = "100% • $historyResult"
-                    showDynamicIsland(
-                        "Pemasangan berhasil",
-                        "${File(zipName).name.take(42)} • selesai",
-                        100,
-                        "success",
-                        hideAfterMs = 4_500L
-                    )
+                    finishInstallProgress(true, if (backupNameForHistory != null) "${File(zipName).name} berhasil dipasang. Backup: $backupNameForHistory" else "${File(zipName).name} berhasil dipasang dan diverifikasi.")
                     setStatus("Ekstraksi selesai", true)
                     addHistory(zipName, historyResult)
                     showFinishedNotification("Ekstraksi selesai", if (backupNameForHistory != null) "$zipName berhasil dipasang. Backup tersimpan: $backupNameForHistory" else "$zipName berhasil diproses.")
@@ -5925,13 +6315,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     progressText.text = "Ekstraksi gagal: $message"
-                    showDynamicIsland(
-                        when { backupStageActive -> "Backup gagal • pemasangan dibatalkan"; isLikelyZipReadError(message) -> "ZIP tidak dapat dibaca"; else -> "Pemasangan gagal" },
-                        message.take(62),
-                        null,
-                        "error",
-                        hideAfterMs = 7_000L
-                    )
+                    finishInstallProgress(false, if (backupStageActive) "Backup gagal. Script baru tidak dipasang. $message" else message)
                     setStatus(if (backupStageActive) "Backup gagal • script tidak dipasang" else "Ekstraksi gagal", false)
                     if (backupStageActive) addError("Backup sebelum pemasangan", message)
                     if (isExtractorTransportFailure(e)) recoverExtractorService(
