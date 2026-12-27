@@ -702,6 +702,7 @@ class ExtractUserService : IExtractService.Stub() {
                     throw IOException("File berubah ketika sedang dicadangkan: $relative. Backup dibatalkan.")
                 }
                 completedFiles++
+                try { callback.onFileEvent("BACKUP", SkinBackupArchive.livePath(relative) ?: relative) } catch (_: RemoteException) { }
                 try { callback.onProgress(completedFiles, candidates.size, completedBytes, expectedBytes) } catch (_: RemoteException) { }
                 lastProgressAt = SystemClock.elapsedRealtime()
                 lastProgressBytes = completedBytes
@@ -763,6 +764,7 @@ class ExtractUserService : IExtractService.Stub() {
                 if (entry.isDirectory || match == null || match.category !in selected || match.relativeParts.isEmpty()) return@forEachEntry
                 val size = drainEntry(input, entry.name, entry.method)
                 selectedFileCount++
+                try { callback.onFileEvent("SCAN", match.relativeParts.joinToString("/")) } catch (_: RemoteException) { }
                 totalBytes += size
                 if (totalBytes > maxBytes) throw IOException("Ukuran asset ZIP melebihi batas 2 GB.")
             }
@@ -787,6 +789,7 @@ class ExtractUserService : IExtractService.Stub() {
                         bytesProcessed += skippedBytes
                         skipped++
                         processed++
+                        try { callback.onFileEvent("SKIP", match.relativeParts.joinToString("/")) } catch (_: RemoteException) { }
                         try { callback.onProgress(processed, selectedFileCount, bytesProcessed, totalBytes) } catch (_: RemoteException) { }
                         return@forEachEntry
                     }
@@ -816,6 +819,7 @@ class ExtractUserService : IExtractService.Stub() {
                         temporaryOutput.delete()
                         skipped++
                         processed++
+                        try { callback.onFileEvent("SKIP", match.relativeParts.joinToString("/")) } catch (_: RemoteException) { }
                         try { callback.onProgress(processed, selectedFileCount, bytesProcessed, totalBytes) } catch (_: RemoteException) { }
                         return@forEachEntry
                     }
@@ -828,6 +832,7 @@ class ExtractUserService : IExtractService.Stub() {
                 }
                 extracted++
                 processed++
+                try { callback.onFileEvent("INSTALL", match.relativeParts.joinToString("/")) } catch (_: RemoteException) { }
                 try { callback.onProgress(processed, selectedFileCount, bytesProcessed, totalBytes) } catch (_: RemoteException) { }
                 lastProgressAt = SystemClock.elapsedRealtime()
                 lastProgressBytes = bytesProcessed

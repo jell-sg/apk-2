@@ -1,4 +1,4 @@
-# Ryuza Official Script — v2.5.25
+# Ryuza Official Script — v2.5.26
 
 Android package: `com.ryuzaofficialscriptml`
 
@@ -14,10 +14,10 @@ Shizuku UserService extraction, direct ZIP install, ZIP validation, verified bac
 
 ## Build
 
-- Version: `2.5.25` (versionCode `75`)
+- Version: `2.5.26` (versionCode `76`)
 - JDK 17 / Gradle 8.11.1 / Android SDK 36
 - Keep GitHub Actions secret `RYUZA_SIGNING_BUNDLE`.
-- After a successful release build, set Firebase `/appControl/latestVersionCode` to `75` and `/appControl/latestVersionName` to `2.5.25`.
+- After a successful release build, set Firebase `/appControl/latestVersionCode` to `76` and `/appControl/latestVersionName` to `2.5.26`.
 - Firebase Rules do not need to change for this Storage & Client Setup gate.
 
 ## Mandatory Storage & Client Setup (2.5.23)
@@ -33,3 +33,6 @@ Build with the existing GitHub Actions signing secret `RYUZA_SIGNING_BUNDLE`. Ve
 
 ## v2.5.25 Gaming Motion Edition
 Version code 75. See CHANGELOG-v2.5.25-Gaming-Motion.md. Keep RYUZA_SIGNING_BUNDLE. After successful build use firebase-config/appControl-v2.5.25.json as a version metadata reference (preserve live update URL/hash and policy).
+
+## v2.5.26 — Codex Console
+UserService v39; see CHANGELOG-v2.5.26-Codex-Console.md. Firebase rules and signing unchanged.
