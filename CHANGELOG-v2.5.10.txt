@@ -1,0 +1,9 @@
+Ryuza Official Script v2.5.10 — Install Dynamic Island Only
+Version Code: 60
+
+- Removed the modal progress popup shown during script installation.
+- Downloaded/installing progress is shown on the in-app Dynamic Island.
+- Successful and failed installation results are shown on the Dynamic Island.
+- Kept essential confirmations such as overwrite confirmation and Shizuku permission prompts.
+- Installation errors remain available in status and error history.
+- Firebase Rules are unchanged.
