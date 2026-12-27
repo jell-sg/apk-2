@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0a1020">
+<title>Ryuza Official • Admin v2.5.5</title>
+<style>
+:root{color-scheme:dark;--bg:#070b16;--surface:#10182a;--surface-2:#151f35;--surface-3:#1b2944;--line:#263653;--line-soft:#1d2a43;--text:#f4f6ff;--muted:#93a3c2;--muted-2:#7183a5;--violet:#9474ff;--violet-2:#6d50d8;--cyan:#60d5e8;--green:#57d6a4;--red:#ff8198;--amber:#f3c66e;--shadow:0 24px 70px #0005}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 4% -5%,#35246e55,transparent 34%),radial-gradient(ellipse at 100% 0%,#16476344,transparent 32%),var(--bg);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;color:var(--text);-webkit-font-smoothing:antialiased}
+button,input,textarea{font:inherit}button{cursor:pointer}.wrap{width:min(1440px,100%);margin:auto;padding:26px 28px 34px}.top{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-bottom:24px}.brand{display:flex;align-items:center;gap:13px}.logo{width:46px;height:46px;border-radius:15px;background:linear-gradient(140deg,#b8a2ff,#6848dc 65%,#3970bc);display:grid;place-items:center;font-weight:950;font-size:24px;box-shadow:0 10px 32px #805bff40;color:white}.brand h1{font-size:15px;line-height:1.2;margin:0;letter-spacing:.13em;font-weight:900}.brand p{margin:5px 0 0;color:#8595b7;font-size:10px;letter-spacing:.19em;font-weight:800}.top-right{display:flex;align-items:center;gap:10px}.chip{display:inline-flex;align-items:center;gap:8px;border:1px solid #30415f;background:#111c30;padding:9px 13px;border-radius:30px;font-size:11px;color:#c1cce0;font-weight:800}.chip:before{content:"";width:7px;height:7px;background:var(--green);border-radius:50%;box-shadow:0 0 12px #57d6a4aa}
+#loginPanel{max-width:1040px;margin:7vh auto 0;display:grid;grid-template-columns:1.05fr .95fr;overflow:hidden;padding:0;background:#10182bed;border:1px solid var(--line);border-radius:26px;box-shadow:var(--shadow)}#loginPanel:before{content:"RYUZA\A OFFICIAL";white-space:pre;display:flex;align-items:center;justify-content:center;text-align:center;min-height:400px;padding:35px;background:radial-gradient(circle at 50% 40%,#8261ec66,transparent 42%),linear-gradient(145deg,#171c3a,#101c32 60%,#102a3b);font-size:clamp(34px,5vw,58px);line-height:1.08;letter-spacing:.1em;font-weight:950;text-shadow:0 8px 35px #0009;color:#f7f3ff}#loginPanel .auth-form{padding:clamp(25px,4vw,48px);align-self:center}#loginPanel h2{font-size:25px;margin:0 0 8px}#loginPanel .sub{max-width:360px}
+.dashboard-shell{display:grid;grid-template-columns:238px minmax(0,1fr);gap:22px;align-items:start}.sidebar{position:sticky;top:18px;background:linear-gradient(180deg,#111b30f2,#0d1628f2);border:1px solid var(--line);border-radius:22px;padding:14px;box-shadow:0 18px 50px #0003}.side-label{font-size:9px;letter-spacing:.16em;font-weight:900;color:#7184a8;padding:13px 12px 9px}.nav-list{display:grid;gap:6px}.nav-item{display:flex;align-items:center;gap:12px;width:100%;padding:12px 13px;border:1px solid transparent;border-radius:13px;background:transparent;color:#9caccc;text-align:left;font-size:12px;font-weight:800;transition:background .18s,border-color .18s,color .18s,transform .18s}.nav-item:hover{background:#1a2943;color:#fff;transform:translateX(2px)}.nav-item.active{background:linear-gradient(100deg,#7655dc38,#4b70a324);border-color:#7458c85a;color:#f7f4ff;box-shadow:inset 3px 0 #a68aff}.nav-icon{width:20px;height:20px;display:grid;place-items:center;font-size:16px;flex:none}.side-foot{border-top:1px solid var(--line-soft);margin-top:15px;padding:15px 8px 3px;color:#7385a7;font-size:10px;line-height:1.6}.side-foot b{color:#bdc9e1;display:block;font-size:11px}
+.main-area{min-width:0}.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;margin:4px 2px 18px}.eyebrow{color:#a896ff;font-size:10px;letter-spacing:.17em;font-weight:900;text-transform:uppercase}.page-head h2{margin:6px 0 5px;font-size:27px;letter-spacing:-.035em}.page-head p{margin:0;color:var(--muted);font-size:12px;line-height:1.6}.page-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.tab-page{display:none;animation:pageIn .24s ease both}.tab-page.active{display:block}@keyframes pageIn{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+.panel{background:linear-gradient(155deg,#121d32f5,#0e1729f5);border:1px solid var(--line);border-radius:20px;padding:21px;margin:0 0 17px;box-shadow:0 14px 42px #0002;min-width:0}.panel h2,.panel h3{margin:0 0 7px}.panel h3{font-size:15px;letter-spacing:-.01em}.sub{color:var(--muted);font-size:12px;line-height:1.65;margin:0 0 16px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.field{display:flex;flex-direction:column;gap:7px;margin:9px 0}.field span{font-size:9px;color:#aab8d3;letter-spacing:.12em;font-weight:900}.field input,.field textarea{width:100%;border:1px solid #30415f;border-radius:12px;padding:12px 13px;background:#0a1324;color:var(--text);font:inherit;font-size:12px;outline:none;transition:border-color .18s,box-shadow .18s}.field input{min-height:44px}.field textarea{min-height:105px;resize:vertical;line-height:1.55}.field input:focus,.field textarea:focus{border-color:#987dff;box-shadow:0 0 0 3px #8b6cff22}.toggle-line{display:flex;align-items:center;gap:11px;padding:13px 14px;border-radius:12px;background:#0b1425;border:1px solid #30415f;color:#e9edff;font-size:11px;font-weight:850}.toggle-line input{width:17px;height:17px;accent-color:#987aff}
+.btn{border:1px solid transparent;border-radius:12px;padding:11px 15px;min-height:42px;background:linear-gradient(135deg,#a18aff,#6746d6);color:white;font-size:10px;font-weight:900;letter-spacing:.07em;box-shadow:0 8px 22px #7553e52b;transition:transform .16s,filter .16s,box-shadow .16s}.btn:hover{filter:brightness(1.09);transform:translateY(-1px);box-shadow:0 10px 26px #7553e540}.btn:active{transform:translateY(0) scale(.985)}.btn:disabled{opacity:.5;cursor:wait;transform:none}.btn.secondary{background:#1d2b45;border-color:#354666;box-shadow:none;color:#d6dff0}.btn.danger{background:#54273a;border-color:#82415a;box-shadow:none}.btn.good{background:#14513f;border-color:#27765d;box-shadow:none}.row{display:flex;gap:9px;align-items:center;flex-wrap:wrap}.row .grow{flex:1}.hint{font-size:10px;color:#8597b7;line-height:1.65}.msg{display:none;margin-top:11px;padding:11px 13px;border-radius:11px;font-size:11px;line-height:1.55}.msg.show{display:block}.msg.bad{background:#512839;color:#ffd7df;border:1px solid #8c455d}.msg.ok{background:#173f35;color:#c5ffeb;border:1px solid #28765d}.hidden{display:none!important}
+.stats-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:0 0 17px}.statbox{position:relative;overflow:hidden;background:linear-gradient(145deg,#1a2945,#111b30);border:1px solid #314260;border-radius:17px;padding:17px;min-width:0}.statbox:after{content:"";position:absolute;width:80px;height:80px;border-radius:50%;right:-32px;top:-36px;background:#9474ff14;filter:blur(1px)}.statbox .stat-label{font-size:9px;letter-spacing:.12em;color:#aebbd5;font-weight:900}.statbox strong{display:block;font-size:30px;line-height:1.25;margin:8px 0 5px;color:#fff;letter-spacing:-.04em}.statbox small{display:block;font-size:9px;color:#8e9fbd;line-height:1.55}.overview-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:16px}.hint-title{font-size:9px;font-weight:900;letter-spacing:.14em;color:#9cadd0;margin:0 0 10px}.live-list,.list{display:grid;gap:10px;margin-top:12px}.live-user{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:13px 14px;border-radius:13px;background:#0b1527;border:1px solid #263855}.live-user strong{font-size:12px}.live-user .meta{margin-top:4px}.live-time{text-align:right;font-size:10px;color:#9eb1ce;white-space:nowrap}.live-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--green);margin-right:7px;box-shadow:0 0 10px #57d8a577}.meta{font-size:10px;color:var(--muted);margin-top:5px;line-height:1.5}.empty{color:#8193b2;text-align:center;padding:27px 10px;font-size:11px;border:1px dashed #2b3c5b;border-radius:13px;background:#0a1424}
+.status{display:inline-flex;align-items:center;gap:6px;font-size:9px;font-weight:900;letter-spacing:.06em;border-radius:30px;padding:6px 9px;background:#174c3a;color:#8ff0c7;white-space:nowrap}.status.off{background:#572a3b;color:#ffc0cb}.status.history{background:#25334e;color:#becce7}.device-card,.item,.notice-admin{background:#0b1527;border:1px solid #293a58;border-radius:15px;padding:15px;min-width:0}.device-head,.itemtop{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}.device-title{font-size:13px;font-weight:900}.device-sub{font-size:9px;color:#9eacc8;margin-top:5px;line-height:1.5;overflow-wrap:anywhere}.device-meta{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:13px}.device-pill{background:#111e33;border:1px solid #263653;border-radius:10px;padding:10px;font-size:10px;color:#c4cee2;overflow-wrap:anywhere;line-height:1.45}.device-pill b{display:block;color:#8292b4;font-size:8px;letter-spacing:.1em;margin-bottom:5px}.device-footer{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:12px;font-size:9px;color:#8fa1c1}.battery-track{height:5px;border-radius:10px;background:#263451;overflow:hidden;margin-top:6px}.battery-fill{height:100%;border-radius:10px;background:linear-gradient(90deg,#36c58f,#8ae8bd)}.keybox{border:1px dashed #8468dc;background:#1c1940;border-radius:14px;padding:15px;margin-top:14px}.keydisplay{font-weight:900;font-size:16px;letter-spacing:.1em;overflow-wrap:anywhere;margin:8px 0}.keyhint{font-weight:950;letter-spacing:.09em;font-size:13px}.itemgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:13px}.itemgrid label{font-size:9px;color:var(--muted);display:flex;flex-direction:column;gap:6px}.itemgrid input{min-width:0;background:#111c31;border:1px solid #34415f;color:white;border-radius:9px;padding:10px;font:inherit;font-size:11px}.itemactions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.itemactions .btn{font-size:9px;padding:9px 11px;min-height:36px}.notice-admin{padding:14px}.notice-admin .meta{line-height:1.55}.notice-admin-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.notice-admin-actions .btn{font-size:9px;padding:9px 11px;min-height:35px}.keybox .hint{margin-bottom:5px}.footer{text-align:center;color:#627492;font-size:9px;line-height:1.8;padding:22px}.smallbtn{padding:8px 11px;min-height:34px;font-size:9px}.section-title{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:13px}.section-title .sub{margin:0}.login-note{margin-top:14px;padding-top:13px;border-top:1px solid var(--line-soft);font-size:10px;color:#788bab;line-height:1.6}
+@media(max-width:1080px){.wrap{padding:20px 18px}.dashboard-shell{grid-template-columns:205px minmax(0,1fr);gap:16px}.stats-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.device-meta{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.wrap{padding:15px 12px 26px}.top{margin-bottom:16px}.dashboard-shell{grid-template-columns:1fr;gap:13px}.sidebar{position:relative;top:auto;padding:9px;overflow:auto}.side-label,.side-foot{display:none}.nav-list{display:flex;gap:6px;min-width:max-content}.nav-item{width:auto;padding:10px 12px;font-size:10px}.nav-item:hover{transform:none}.main-area{min-width:0}.page-head{align-items:flex-start;flex-direction:column;margin-bottom:14px}.page-head h2{font-size:23px}.overview-grid{grid-template-columns:1fr}.panel{padding:16px;border-radius:17px}.stats-grid{gap:9px}.statbox{padding:13px}.statbox strong{font-size:26px}#loginPanel{grid-template-columns:1fr;margin:25px auto 0}#loginPanel:before{min-height:155px;font-size:36px}#loginPanel .auth-form{padding:22px}.top-right{gap:6px}.chip{font-size:9px;padding:8px 10px}}
+@media(max-width:480px){.grid,.itemgrid{grid-template-columns:1fr}.stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.statbox strong{font-size:23px}.device-meta{grid-template-columns:1fr}.live-user{align-items:flex-start}.live-time{white-space:normal}.brand h1{font-size:13px}.brand p{font-size:8px}.logo{width:40px;height:40px;border-radius:13px}.top{align-items:flex-start}.page-actions{width:100%}.page-actions .btn{flex:1}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+
+/* Device Intelligence: airy cards, calm status colors, responsive detail disclosure. */
+.device-kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;margin:0 0 17px}
+.device-kpi{display:flex;align-items:center;gap:13px;padding:17px 18px;border-radius:17px;background:linear-gradient(145deg,#17243b,#101a2d);border:1px solid #2a3b59;min-width:0;box-shadow:0 10px 30px #0002;transition:transform .2s,border-color .2s}
+.device-kpi:hover{transform:translateY(-2px);border-color:#52688d}
+.device-kpi-icon{width:39px;height:39px;display:grid;place-items:center;flex:none;border-radius:13px;background:#263a5c;color:#9bc9ff;font-weight:950;font-size:19px}
+.device-kpi-icon.healthy{background:#174536;color:#80e9bd}.device-kpi-icon.error{background:#54283a;color:#ff9daf}.device-kpi-icon.offline{background:#2b3547;color:#aab7ce}
+.device-kpi small{display:block;color:#91a3c2;font-size:8px;font-weight:950;letter-spacing:.12em}.device-kpi strong{display:block;font-size:25px;line-height:1.2;margin:3px 0;color:#f8faff}.device-kpi span:last-child{display:block;color:#8395b5;font-size:9px;line-height:1.45}
+.device-panel{padding:22px}.device-panel-head{display:flex;justify-content:space-between;align-items:flex-start;gap:14px}.device-toolbar{display:grid;grid-template-columns:minmax(0,1fr) 190px;gap:10px;margin:16px 0 10px}.device-search{display:flex;align-items:center;gap:9px;padding:0 13px;border:1px solid #30415f;background:#0a1324;border-radius:12px;color:#a999ff}.device-search input{width:100%;min-width:0;height:43px;border:0;outline:0;background:transparent;color:#f4f6ff;font:inherit;font-size:11px}.device-select{width:100%;min-height:45px;padding:0 12px;border-radius:12px;background:#0a1324;border:1px solid #30415f;color:#e7edff;font:inherit;font-size:11px;outline:0}.device-result-meta{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:11px 2px 13px;color:#8294b4;font-size:9px}
+.device-intel-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;align-items:start}.device-intel-card{min-width:0;padding:17px;border:1px solid #293c5c;border-radius:17px;background:linear-gradient(155deg,#111e33,#0b1527);box-shadow:0 12px 32px #0002;animation:deviceIn .24s ease both}.device-intel-card:hover{border-color:#40577a}@keyframes deviceIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+.device-intel-head{display:flex;align-items:flex-start;gap:12px}.device-avatar{width:43px;height:43px;display:grid;place-items:center;flex:none;border-radius:14px;background:linear-gradient(145deg,#343567,#1c2d4c);font-size:20px}.device-main{flex:1;min-width:0}.device-name{font-weight:950;font-size:14px;overflow-wrap:anywhere;color:#f4f6ff}.device-owner{color:#91a2c0;font-size:9px;line-height:1.55;margin-top:5px;overflow-wrap:anywhere}.device-health{flex:none;padding:6px 9px;border-radius:20px;font-size:8px;font-weight:950;letter-spacing:.07em;background:#174b3a;color:#9af0cc;white-space:nowrap}.device-health.error{background:#58283b;color:#ffc0cd}.device-health.offline{background:#2a3549;color:#b6c3d9}.device-health.attention{background:#594528;color:#ffe0a1}.device-health.unknown{background:#293751;color:#c4d1e9}
+.device-quick-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:15px}.device-quick{padding:10px 11px;border-radius:11px;background:#111f35;border:1px solid #263855;min-width:0}.device-quick small{display:block;color:#7f93b4;font-weight:900;font-size:8px;letter-spacing:.08em;margin-bottom:6px}.device-quick strong{display:block;font-size:10px;color:#e6edfb;white-space:normal;overflow-wrap:anywhere}.device-alert{display:flex;gap:9px;padding:11px 12px;margin-top:12px;border:1px solid #794357;border-radius:12px;background:#321b2a;color:#ffd2db;font-size:10px;line-height:1.55}.device-alert-icon{font-weight:950;color:#ff91a8}.device-recovered,.device-noerror{margin-top:12px;padding:10px 12px;border-radius:11px;font-size:9px;line-height:1.55}.device-recovered{background:#322c20;border:1px solid #615032;color:#f1d9a6}.device-noerror{background:#132f2a;border:1px solid #28594b;color:#a6e8d0}
+.device-card-footer{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:12px;color:#8093b4;font-size:9px}.device-details{margin-top:13px;border-top:1px solid #263653;padding-top:11px}.device-details summary{cursor:pointer;display:flex;align-items:center;justify-content:space-between;color:#c4b8ff;font-weight:900;font-size:9px;letter-spacing:.08em;list-style:none}.device-details summary::-webkit-details-marker{display:none}.device-details summary:after{content:"＋";font-size:14px;color:#aa9aff}.device-details[open] summary:after{content:"−"}.device-details-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}.device-detail-cell{padding:9px 10px;border-radius:10px;background:#0a1425;border:1px solid #1e2e48;min-width:0}.device-detail-cell small{display:block;color:#8093b4;font-size:8px;font-weight:900;letter-spacing:.08em;margin-bottom:5px}.device-detail-cell strong{display:block;color:#e0e8f7;font-size:10px;font-weight:750;overflow-wrap:anywhere;line-height:1.45}.device-detail-wide{grid-column:1/-1}
+@media(max-width:1080px){.device-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.device-intel-list{grid-template-columns:1fr}}
+@media(max-width:760px){.device-panel{padding:16px}.device-panel-head{align-items:flex-start}.device-toolbar{grid-template-columns:1fr}.device-quick-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:480px){.device-kpi-grid{gap:8px}.device-kpi{padding:12px;gap:9px}.device-kpi-icon{width:33px;height:33px}.device-kpi strong{font-size:21px}.device-kpi small{font-size:7px}.device-quick-grid{grid-template-columns:1fr 1fr}.device-details-grid{grid-template-columns:1fr 1fr}.device-health{font-size:7px;padding:6px 7px}.device-intel-card{padding:13px}.device-name{font-size:12px}}
+
+</style>
+</head>
+<body><main class="wrap">
+<header class="top"><div class="brand"><div class="logo">R</div><div><h1>RYUZA OFFICIAL</h1><p>ADMIN CONTROL CENTER</p></div></div><div class="top-right"><div class="chip" id="connection">FIREBASE READY</div><button class="btn secondary smallbtn hidden" id="logoutBtn">KELUAR</button></div></header>
+<section class="panel" id="loginPanel"><div class="auth-form"><div class="eyebrow">SECURE ADMIN ACCESS</div><h2>Selamat datang kembali</h2><p class="sub">Masuk ke panel kontrol Ryuza Official untuk mengelola serial key, perangkat, dan pengumuman kepada pengguna aplikasi.</p>
+<label class="field"><span>EMAIL ADMIN</span><input id="email" type="email" autocomplete="username" placeholder="admin@email.com"></label>
+<label class="field"><span>PASSWORD</span><input id="password" type="password" autocomplete="current-password" placeholder="Masukkan password admin"></label>
+<button class="btn" id="loginBtn" style="width:100%;margin-top:5px">MASUK KE DASHBOARD</button><div class="msg" id="loginMsg"></div><div class="login-note">Akses ini khusus administrator yang sudah terdaftar pada Firebase Authentication dan memiliki hak admin.</div></div></section>
+<section id="dashboard" class="hidden">
+<div class="dashboard-shell">
+<aside class="sidebar" aria-label="Navigasi admin"><div class="side-label">MENU UTAMA</div><nav class="nav-list">
+<button class="nav-item active" type="button" data-page-target="overview"><span class="nav-icon">⌂</span>Ringkasan</button>
+<button class="nav-item" type="button" data-page-target="licenses"><span class="nav-icon">▣</span>Lisensi & Key</button>
+<button class="nav-item" type="button" data-page-target="devices"><span class="nav-icon">▤</span>Device Intelligence</button>
+<button class="nav-item" type="button" data-page-target="notifications"><span class="nav-icon">◉</span>Pengumuman</button>
+<button class="nav-item" type="button" data-page-target="versionSettings"><span class="nav-icon">⚙</span>Versi Minimum</button>
+<button class="nav-item" type="button" data-page-target="installEvents"><span class="nav-icon">⬇</span>Aktivitas Pasang <span class="status history" id="installEventBadge" style="margin-left:auto">0</span></button>
+</nav><div class="side-foot"><b>RYUZA CONTROL</b>Realtime administration<br>Firebase connected services</div></aside>
+<div class="main-area">
+<section class="tab-page active" data-page="overview">
+<div class="page-head"><div><div class="eyebrow">OVERVIEW / LIVE MONITOR</div><h2>Ringkasan dashboard</h2><p>Pantau aktivitas pengguna, kondisi lisensi, dan perangkat yang sedang terhubung.</p></div><span class="status" id="liveConnection">MENYIAPKAN REALTIME</span></div>
+<div class="stats-grid">
+<div class="statbox"><div class="stat-label">PENGGUNA ONLINE</div><strong id="onlineUserCount">0</strong><small>Akun unik aktif dalam 90 detik terakhir.</small></div>
+<div class="statbox"><div class="stat-label">PERANGKAT ONLINE</div><strong id="onlineDeviceCount">0</strong><small>Jumlah instalasi HP unik yang sedang aktif.</small></div>
+<div class="statbox"><div class="stat-label">TOTAL HP PERNAH LOGIN</div><strong id="totalPhoneLoginCount">0</strong><small>Instalasi unik yang pernah mengirim data ke Firebase. Hapus data atau instal ulang dihitung sebagai ID baru.</small></div>
+<div class="statbox"><div class="stat-label">SERIAL KEY AKTIF</div><strong id="activeKeyCount">0</strong><small>Key aktif dan belum kedaluwarsa.</small></div>
+<div class="statbox"><div class="stat-label">TOTAL LISENSI</div><strong id="totalKeyCount">0</strong><small>Seluruh akun lisensi tercatat.</small></div>
+</div>
+<div class="overview-grid">
+<section class="panel"><div class="section-title"><div><h3>Pengguna sedang online</h3><p class="sub">Sesi aktif dengan serial key yang valid.</p></div><span class="status">LIVE</span></div><div class="live-list" id="onlineUserList"><div class="empty">Memuat status pengguna…</div></div></section>
+<section class="panel"><h3>Status layanan</h3><p class="sub">Ringkasan koneksi dan pengiriman data perangkat.</p><div class="hint-title">DIAGNOSTIK PRESENCE</div><div class="device-pill" id="presenceDiagnostics">Menunggu data Firebase…</div><div class="hint" style="margin-top:13px">Data perangkat dikirim saat aplikasi aktif dan serial key telah divalidasi. Informasi sensitif seperti IMEI, nomor telepon, kontak, dan lokasi tidak dikumpulkan.</div><div class="row" style="margin-top:14px"><button class="btn secondary smallbtn" type="button" data-go-page="devices">LIHAT PERANGKAT</button><button class="btn secondary smallbtn" type="button" data-go-page="licenses">KELOLA LISENSI</button></div></section>
+</div>
+</section>
+<section class="tab-page" data-page="licenses">
+<div class="page-head"><div><div class="eyebrow">LICENSE MANAGEMENT</div><h2>Lisensi & serial key</h2><p>Buat serial key baru, atur masa berlaku, dan kelola akses pengguna.</p></div><button class="btn secondary" id="refreshBtn">↻ SEGARKAN DATA</button></div>
+<div class="overview-grid" style="grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr)">
+<section class="panel" id="createLicensePanel"><h3>Buat serial key</h3><p class="sub">Buat kode unik dan tentukan pemilik serta masa aktifnya.</p>
+<label class="field"><span>SERIAL KEY BUATAN ADMIN</span><input id="serial" maxlength="64" placeholder="RYUZA-ABCD-1234-EFGH"></label>
+<label class="field"><span>NAMA / CATATAN PEMILIK</span><input id="label" maxlength="80" placeholder="Nama pelanggan (opsional)"></label>
+<label class="field"><span>TANGGAL & JAM KEDALUWARSA</span><input id="expiry" type="datetime-local"></label>
+<div class="hint">Gunakan key acak minimal 20 karakter, campuran huruf dan angka. Hindari nama, tanggal lahir, atau pola mudah ditebak.</div>
+<div class="row" style="margin-top:15px"><button class="btn grow" id="createBtn">＋ BUAT & SIMPAN KEY</button></div><div class="msg" id="createMsg"></div>
+<div id="createdBox" class="keybox hidden"><div class="hint">SERIAL KEY BARU BERHASIL DIBUAT</div><div class="keydisplay" id="createdKey"></div><div class="hint" id="createdInfo"></div><div class="row" style="margin-top:10px"><button class="btn good smallbtn" id="copyBtn">SALIN KEY</button></div></div></section>
+<section class="panel" id="licenseListPanel"><div class="section-title"><div><h3>Daftar lisensi</h3><div class="hint" id="listInfo">Memuat data…</div></div></div><label class="field"><span>CARI NAMA / 4 KARAKTER TERAKHIR</span><input id="search" placeholder="Cari pemilik atau akhiran key…"></label><div class="list" id="list"><div class="empty">Memuat data Firebase…</div></div><div class="msg" id="listMsg"></div></section>
+</div></section>
+<section class="tab-page" data-page="devices">
+<div class="page-head"><div><div class="eyebrow">DEVICE INTELLIGENCE</div><h2>Monitoring perangkat</h2><p>Lihat kondisi HP, layanan Shizuku, extractor, dan error pengguna tanpa memenuhi tampilan dengan detail teknis.</p></div><span class="status history" id="deviceUpdatedStatus">REALTIME · 7 HARI</span></div>
+<div class="device-kpi-grid">
+ <article class="device-kpi"><span class="device-kpi-icon">◉</span><div><small>PERANGKAT ONLINE</small><strong id="deviceOnlineCount">0</strong><span>Aktif dalam 90 detik</span></div></article>
+ <article class="device-kpi"><span class="device-kpi-icon healthy">✓</span><div><small>SEHAT</small><strong id="deviceHealthyCount">0</strong><span>Shizuku & extractor siap</span></div></article>
+ <article class="device-kpi"><span class="device-kpi-icon error">!</span><div><small>ADA ERROR</small><strong id="deviceErrorCount">0</strong><span>Perlu diperiksa Admin</span></div></article>
+ <article class="device-kpi"><span class="device-kpi-icon offline">◌</span><div><small>OFFLINE</small><strong id="deviceOfflineCount">0</strong><span>Tidak mengirim heartbeat</span></div></article>
+</div>
+<section class="panel device-panel"><div class="device-panel-head"><div><h3>Daftar perangkat</h3><p class="sub">Pilih perangkat untuk melihat spesifikasi dan detail error terakhir.</p></div><button class="btn secondary smallbtn" id="deviceRefreshBtn" type="button">↻ SEGARKAN</button></div>
+ <div class="device-toolbar"><label class="device-search"><span>⌕</span><input id="deviceSearch" type="search" placeholder="Cari nama HP, pemilik, model, atau versi APK…"></label><select id="deviceFilter" class="device-select" aria-label="Filter kondisi perangkat"><option value="all">Semua kondisi</option><option value="error">Ada error</option><option value="healthy">Sehat</option><option value="offline">Offline</option><option value="attention">Perlu perhatian</option></select></div>
+ <div class="device-result-meta"><span id="deviceResultCount">Menyiapkan daftar perangkat…</span><span>Data terbaru dari Firebase</span></div>
+ <div class="device-intel-list" id="deviceList"><div class="empty">Memuat informasi perangkat…</div></div>
+</section>
+</section>
+<section class="tab-page" data-page="notifications">
+<div class="page-head"><div><div class="eyebrow">COMMUNICATION CENTER</div><h2>Pengumuman & notifikasi</h2><p>Kirim pemberitahuan versi dan pengumuman kepada pengguna aplikasi.</p></div></div>
+<div class="overview-grid">
+<section class="panel" id="notificationAdminPanel"><h3>Tulis pengumuman</h3><p class="sub">Pengumuman dikirim melalui Firebase ke APK lama yang mendukung notifikasi. Untuk pengumuman versi, gunakan tautan Saluran WhatsApp Ryuza Official.</p>
+<label class="field"><span>JUDUL NOTIFIKASI</span><input id="notificationTitle" maxlength="80" value="Update APK Ryuza Official" placeholder="Judul notifikasi"></label>
+<label class="field"><span>ISI PESAN</span><textarea id="notificationBody" maxlength="1000" placeholder="Tulis informasi yang ingin disampaikan kepada pengguna...">Versi terbaru tersedia. Buka Saluran WhatsApp Ryuza Official untuk melihat dan mengunduh APK terbaru: https://whatsapp.com/channel/0029VbAR6qO8kyyWG2te832B</textarea></label>
+<label class="field"><span>LINK TAMBAHAN (OPSIONAL)</span><input id="notificationUrl" type="url" maxlength="500" value="https://whatsapp.com/channel/0029VbAR6qO8kyyWG2te832B" placeholder="Tautan Saluran WhatsApp"></label>
+<div class="row"><button class="btn grow" id="sendNotificationBtn">KIRIM PENGUMUMAN</button></div><div class="msg" id="notificationMsg"></div></section>
+<section class="panel"><div class="section-title"><div><h3>Riwayat pengumuman</h3><p class="sub">Kelola pengumuman yang telah diterbitkan.</p></div></div><div class="list" id="adminNotificationList"><div class="empty">Memuat notifikasi…</div></div></section>
+</div></section>
+<section class="tab-page" data-page="versionSettings">
+<div class="page-head"><div><div class="eyebrow">APP VERSION POLICY</div><h2>Pengaturan versi APK</h2><p>Atur pemberitahuan versi terbaru dan batas versi minimum yang masih boleh digunakan.</p></div><span class="status history" id="versionSettingsStatus">MEMUAT PENGATURAN</span></div>
+<section class="panel" id="versionSettingsPanel">
+<h3>Kontrol versi aplikasi</h3>
+<p class="sub">Pengaturan ini disimpan ke Firebase pada <b>/appControl</b>. Tidak ada unduhan atau pemasangan APK otomatis dari aplikasi.</p>
+<div class="grid">
+<label class="field"><span>VERSI TERBARU (VERSION CODE)</span><input id="latestVersionCodeInput" type="number" min="1" step="1" inputmode="numeric" placeholder="55"></label>
+<label class="field"><span>NAMA VERSI TERBARU</span><input id="latestVersionNameInput" maxlength="30" placeholder="2.5.5"></label>
+<label class="field"><span>VERSI MINIMUM YANG DIIZINKAN</span><input id="minSupportedVersionCodeInput" type="number" min="0" step="1" inputmode="numeric" placeholder="48"></label>
+<div class="device-pill" style="align-self:end;min-height:66px"><b>ARTI BATAS MINIMUM</b>APK dengan versionCode di bawah angka ini akan mendapat notifikasi wajib update dan diarahkan ke WhatsApp.</div>
+</div>
+<label class="field"><span>PESAN NOTIFIKASI VERSI</span><textarea id="versionUpdateMessageInput" maxlength="500" placeholder="Versi APK kamu sudah terlalu lama. Silahkan update...">Versi APK kamu sudah terlalu lama. Silahkan update APK, cek di Saluran Ryuza Official.</textarea></label>
+<div class="hint">Tautan tujuan sudah ditetapkan ke Saluran WhatsApp Ryuza Official.</div>
+<div class="row"><button class="btn secondary" id="reloadVersionSettingsBtn" type="button">MUAT ULANG</button><button class="btn grow" id="saveVersionSettingsBtn" type="button">SIMPAN PENGATURAN VERSI</button></div>
+<div class="msg" id="versionSettingsMsg"></div>
+<div class="hint" style="margin-top:12px">Contoh: versi terbaru 49 dan versi minimum 48. APK build 47 ke bawah akan mendapat peringatan wajib update. APK build 48 mendapat peringatan biasa bila versi terbaru lebih tinggi. Gunakan 0 untuk menonaktifkan batas minimum.</div>
+</section>
+</section>
+<section class="tab-page" data-page="installEvents">
+<div class="page-head"><div><div class="eyebrow">SCRIPT INSTALL MONITOR</div><h2>Aktivitas pemasangan script</h2><p>Notifikasi realtime saat pengguna berhasil memasang file ZIP melalui aplikasi.</p></div><span class="status history" id="installEventConnection">MENUNGGU FIREBASE</span></div>
+<section class="panel">
+ <div class="section-title"><div><h3>Riwayat pemasangan terbaru</h3><p class="sub">Data event hanya berisi nama file ZIP dan waktu pemasangan. Identitas lisensi ditampilkan dari daftar lisensi yang sudah tersimpan.</p></div><div class="row"><button class="btn secondary smallbtn" id="enableInstallBrowserNotifications" type="button">AKTIFKAN NOTIFIKASI</button><button class="btn secondary smallbtn" id="refreshInstallEventsBtn" type="button">↻ SEGARKAN</button></div></div>
+ <div class="stats-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));max-width:560px"><div class="statbox"><div class="stat-label">TOTAL EVENT TERCATAT</div><strong id="installEventTotal">0</strong><small>Keberhasilan pemasangan yang dilaporkan APK.</small></div><div class="statbox"><div class="stat-label">STATUS NOTIFIKASI BROWSER</div><strong id="installBrowserNotificationStatus" style="font-size:16px">BELUM AKTIF</strong><small>Izinkan notifikasi browser agar admin mendapat pop-up ketika dashboard terbuka.</small></div></div>
+ <div class="list" id="scriptInstallEventList"><div class="empty">Menunggu data pemasangan dari APK…</div></div>
+ <div class="hint" style="margin-top:12px">Pencatatan hanya dikirim setelah extractor menyelesaikan pemasangan dengan sukses. File ZIP, isi ZIP, path folder, serial key mentah, dan data pribadi tidak dikirim.</div>
+</section>
+</section>
+
+</div></div>
+<div class="footer">RYUZA OFFICIAL · ADMIN CONTROL CENTER<br>Serial key tidak disimpan dalam bentuk asli di Realtime Database.</div>
+</section>
+</main>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, createUserWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+import { getDatabase, ref, get, set, update, remove, onValue, push } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-database.js";
+
+const firebaseConfig={apiKey:"AIzaSyBI4w2wOR94NQG3uuPbJzRIaomxKJP1ts8",authDomain:"skinml-8871f.firebaseapp.com",databaseURL:"https://skinml-8871f.firebaseio.com",projectId:"skinml-8871f",storageBucket:"skinml-8871f.appspot.com",messagingSenderId:"66896963430",appId:"1:66896963430:web:5e40af3da609e4447a8aa7",measurementId:"G-96DQQKN15S"};
+const app=initializeApp(firebaseConfig);
+const auth=getAuth(app), db=getDatabase(app);
+const creatorApp=initializeApp(firebaseConfig,"ryuzaLicenseCreator");
+const creatorAuth=getAuth(creatorApp);
+const $=id=>document.getElementById(id);let records=[],createdKey="",adminUid="",deviceRows=[],presenceData={},presenceUnsubscribe=null,licensesUnsubscribe=null,liveStatsTimer=null,presenceLoadError=false,presenceErrorText="",serverTimeOffset=0,serverOffsetUnsubscribe=null,notificationsUnsubscribe=null,adminNotifications={},installEventsUnsubscribe=null,installEventsData={},installEventsFirstSnapshot=true,knownInstallEventIds=new Set();
+function showMsg(id,text,type=""){const el=$(id);el.textContent=text;el.className=`msg show ${type}`}
+function hideMsg(id){$(id).className="msg"}
+function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]))}
+function localInput(ms){const d=new Date(ms);const off=d.getTimezoneOffset();return new Date(ms-off*60000).toISOString().slice(0,16)}
+function fmt(ms){return ms?new Date(ms).toLocaleString("id-ID",{dateStyle:"medium",timeStyle:"short"}):"Tidak diketahui"}
+function normaliseKey(v){return String(v||"").trim().toUpperCase().replace(/\s+/g,"")}
+async function sha256Hex(value){const data=new TextEncoder().encode(value);const digest=await crypto.subtle.digest("SHA-256",data);return [...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,"0")).join("")}
+async function credentialsFor(key){const emailHash=await sha256Hex(`ryuza-license-email-v1:${key}`);const passwordHash=await sha256Hex(`ryuza-license-password-v1:${key}`);return{email:`key-${emailHash.slice(0,40)}@ryuza-license.app`,password:`${passwordHash}!Rz9`}}
+async function ensureAdmin(user){const snap=await get(ref(db,`admins/${user.uid}`));if(snap.val()!==true)throw new Error(`Akun ini belum ditandai sebagai admin. UID kamu: ${user.uid}. Tambahkan /admins/${user.uid} = true di Realtime Database.`);adminUid=user.uid;$('connection').textContent="ADMIN ONLINE"}
+async function loadRecords(){hideMsg("listMsg");$('list').innerHTML='<div class="empty">Mengambil lisensi…</div>';const snap=await get(ref(db,"licenses"));const obj=snap.val()||{};records=Object.entries(obj).map(([uid,v])=>({uid,...v})).sort((a,b)=>(b.createdAtMs||0)-(a.createdAtMs||0));renderRecords()}
+function renderLiveStats(){
+ const now=Date.now()+serverTimeOffset,cutoff=now-90000,historyCutoff=now-7*24*60*60*1000,online=[],devices=[],allPhoneIds=new Set(),onlinePhoneIds=new Set();
+ const licenseMap=new Map(records.map(r=>[r.uid,r]));
+ Object.entries(presenceData||{}).forEach(([uid,sessionMap])=>{
+  const license=licenseMap.get(uid)||null;let lastSeen=0,deviceCount=0;
+  Object.entries(sessionMap||{}).forEach(([sessionId,session])=>{
+   const seen=Number(session?.lastSeenAtMs||0);if(!seen||seen>now+30000)return;
+   if(license){const phoneId=String(session?.installationId||session?.deviceId||session?.sessionId||sessionId);allPhoneIds.add(phoneId)}
+   const expiry=Number(license?.expiresAtMs||0),licenseActive=!!license&&!!license.active&&expiry>now;
+   const isOnline=session?.online===true&&seen>=cutoff&&licenseActive;
+   if(isOnline){deviceCount++;onlinePhoneIds.add(String(session?.installationId||session?.deviceId||session?.sessionId||sessionId));lastSeen=Math.max(lastSeen,seen)}
+   if(seen>=historyCutoff){
+    const brand=session?.brand||session?.manufacturer||'',model=session?.model||session?.deviceModel||'',deviceName=session?.deviceName||[brand,model].filter(Boolean).join(' '),androidVersion=session?.androidVersion||session?.androidRelease||'';
+    const batteryValue=Number(session?.batteryPercent),infoReceived=Number(session?.deviceInfoVersion||0)>=1||!!deviceName||!!androidVersion||!!session?.appVersion||Number.isFinite(batteryValue);
+    devices.push({uid,sessionId,label:license?.label||'Lisensi tidak ditemukan',keyLast4:license?.keyLast4||'----',lastSeen:seen,isOnline,
+     licenseState:!license?'UID LISENSI TIDAK COCOK':!license.active?'KEY DICABUT':expiry<=now?'KEDALUWARSA':'LISENSI AKTIF',brand,model,deviceName,androidVersion,androidSdk:session?.androidSdk||'',batteryPercent:Number.isFinite(batteryValue)?batteryValue:null,
+     batteryStatus:session?.batteryStatus||'Tidak diketahui',charging:session?.charging===true,batteryTemperatureC:session?.batteryTemperatureC,appVersion:session?.appVersion||'Belum tersedia',appVersionCode:session?.appVersionCode||'',infoReceived,licenseActive,
+     deviceCodename:session?.deviceCodename||'',product:session?.product||'',hardware:session?.hardware||'',socManufacturer:session?.socManufacturer||'',socModel:session?.socModel||'',cpuAbi:session?.cpuAbi||'',cpuCores:session?.cpuCores||'',ramTotalMb:session?.ramTotalMb,ramAvailableMb:session?.ramAvailableMb,storageTotalMb:session?.storageTotalMb,storageFreeMb:session?.storageFreeMb,
+     screenWidthPx:session?.screenWidthPx,screenHeightPx:session?.screenHeightPx,densityDpi:session?.densityDpi,refreshRateHz:session?.refreshRateHz,securityPatch:session?.securityPatch||'',shizukuStatus:session?.shizukuStatus||'unknown',appHealth:session?.appHealth||'unknown',extractorStatus:session?.extractorStatus||'unknown',diagnosticStage:session?.diagnosticStage||'',diagnosticMessage:session?.diagnosticMessage||'',lastErrorTitle:session?.lastErrorTitle||'',lastErrorMessage:session?.lastErrorMessage||'',lastErrorAtMs:Number(session?.lastErrorAtMs||0),errorCount:Number(session?.errorCount||0),lastExtractDurationMs:Number(session?.lastExtractDurationMs||0)});
+   }
+  });
+  if(deviceCount&&license&&license.active&&Number(license.expiresAtMs||0)>now)online.push({uid,label:license.label||'Ryuza User',keyLast4:license.keyLast4||'----',lastSeen,deviceCount});
+ });
+ online.sort((a,b)=>b.lastSeen-a.lastSeen);devices.sort((a,b)=>b.lastSeen-a.lastSeen);
+ const rawPresenceSessions=Object.values(presenceData||{}).reduce((n,v)=>n+Object.keys(v||{}).length,0),deviceInfoSessions=devices.filter(d=>d.infoReceived).length,unmatchedDevices=devices.filter(d=>!licenseMap.has(d.uid)).length;
+ const active=records.filter(r=>!!r.active&&Number(r.expiresAtMs||0)>now).length,onlineDevices=devices.filter(d=>d.isOnline&&d.licenseActive).length;
+ const diag=$('presenceDiagnostics');
+ if(diag){if(presenceLoadError)diag.textContent=`Diagnostik: gagal membaca /presence. Firebase: ${presenceErrorText||'PERMISSION_DENIED / koneksi gagal'}`;else if(!rawPresenceSessions)diag.textContent='Diagnostik: Firebase dapat dibaca, tetapi belum ada heartbeat. Buka APK dengan serial key aktif.';else if(!deviceInfoSessions)diag.textContent=`Diagnostik: ${rawPresenceSessions} sesi terbaca, tetapi belum memiliki info perangkat.`;else diag.textContent=`Diagnostik: ${deviceInfoSessions}/${devices.length} sesi memiliki info HP • ${unmatchedDevices} UID tanpa lisensi cocok • ${rawPresenceSessions} sesi total.`}
+ $('onlineUserCount').textContent=String(online.length);$('onlineDeviceCount').textContent=String(onlinePhoneIds.size);$('totalPhoneLoginCount').textContent=String(allPhoneIds.size);$('activeKeyCount').textContent=String(active);$('totalKeyCount').textContent=String(records.length);
+ if(presenceLoadError){$('onlineUserList').innerHTML=`<div class="empty">Gagal membaca data online: ${esc(presenceErrorText||'Firebase read error')}</div>`;$('deviceList').innerHTML='<div class="empty">Informasi perangkat tidak dapat dibaca.</div>';return}
+ if(!online.length)$('onlineUserList').innerHTML='<div class="empty">Belum ada pengguna online saat ini.</div>';else $('onlineUserList').innerHTML=online.map(u=>`<div class="live-user"><div><strong><span class="live-dot"></span>${esc(u.label)}</strong><div class="meta">Serial key •••• ${esc(u.keyLast4)}</div></div><div class="live-time">${u.deviceCount} HP online<br>${esc(new Date(u.lastSeen).toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit',second:'2-digit'}))}</div></div>`).join('');
+ deviceRows=devices;renderDeviceIntelligence(devices);
+}
+function bytesMb(value){const mb=Number(value);if(!Number.isFinite(mb)||mb<=0)return 'Belum tersedia';return mb>=1024?`${(mb/1024).toFixed(1)} GB`:`${Math.round(mb)} MB`}
+function deviceState(d){
+ const currentError=d.appHealth==='error'||d.extractorStatus==='error'||d.shizukuStatus==='permission_denied'||(d.isOnline&&d.shizukuStatus==='inactive');
+ const recovering=d.extractorStatus==='recovering'||d.extractorStatus==='checking';
+ if(!d.isOnline)return{key:'offline',label:'OFFLINE',currentError};
+ if(currentError)return{key:'error',label:'ADA ERROR',currentError};
+ if(recovering)return{key:'attention',label:'PEMULIHAN',currentError:false};
+ if(d.shizukuStatus==='active'&&d.extractorStatus==='ready')return{key:'healthy',label:'SEHAT',currentError:false};
+ return{key:'unknown',label:'DATA TERBATAS',currentError:false};
+}
+function detailCell(label,value,wide=false){return `<div class="device-detail-cell ${wide?'device-detail-wide':''}"><small>${esc(label)}</small><strong>${esc(value===undefined||value===null||value===''?'Belum tersedia':String(value))}</strong></div>`}
+function renderDeviceIntelligence(devices){
+ const online=devices.filter(d=>d.isOnline).length,healthy=devices.filter(d=>deviceState(d).key==='healthy').length,error=devices.filter(d=>deviceState(d).currentError).length,offline=devices.filter(d=>!d.isOnline).length;
+ $('deviceOnlineCount').textContent=String(online);$('deviceHealthyCount').textContent=String(healthy);$('deviceErrorCount').textContent=String(error);$('deviceOfflineCount').textContent=String(offline);
+ $('deviceUpdatedStatus').textContent=`REALTIME · ${devices.length} PERANGKAT`;
+ const q=($('deviceSearch')?.value||'').trim().toLowerCase(),filter=$('deviceFilter')?.value||'all';
+ const filtered=devices.filter(d=>{
+  const state=deviceState(d);const hay=[d.deviceName,d.label,d.model,d.brand,d.appVersion,d.lastErrorTitle,d.lastErrorMessage].join(' ').toLowerCase();
+  if(q&&!hay.includes(q))return false;
+  if(filter==='error'&&!state.currentError)return false;
+  if(filter==='healthy'&&state.key!=='healthy')return false;
+  if(filter==='offline'&&state.key!=='offline')return false;
+  if(filter==='attention'&&state.key!=='attention')return false;
+  return true;
+ });
+ $('deviceResultCount').textContent=`Menampilkan ${filtered.length} dari ${devices.length} perangkat · diurutkan dari aktivitas terbaru`;
+ if(!filtered.length){$('deviceList').innerHTML=devices.length?'<div class="empty">Tidak ada perangkat yang cocok dengan pencarian atau filter ini.</div>':'<div class="empty">Belum ada data perangkat dalam 7 hari terakhir. Pengguna perlu membuka APK terbaru dan login dengan serial key aktif.</div>';return}
+ $('deviceList').innerHTML=filtered.map((d,index)=>{
+  const state=deviceState(d),name=d.deviceName||[d.brand,d.model].filter(Boolean).join(' ')||'Nama perangkat belum tersedia';
+  const shizukuLabel={active:'Aktif',inactive:'Tidak aktif',permission_denied:'Izin ditolak',unknown:'Belum diketahui'}[d.shizukuStatus]||d.shizukuStatus;
+  const extractorLabel={ready:'Siap',extracting:'Sedang memasang',checking:'Memeriksa',recovering:'Pemulihan',error:'Error',offline:'Terputus',unknown:'Belum diketahui'}[d.extractorStatus]||d.extractorStatus;
+  const ram=`${bytesMb(d.ramAvailableMb)} tersedia / ${bytesMb(d.ramTotalMb)}`;
+  const storage=`${bytesMb(d.storageFreeMb)} kosong / ${bytesMb(d.storageTotalMb)}`;
+  const screen=d.screenWidthPx&&d.screenHeightPx?`${d.screenWidthPx} × ${d.screenHeightPx}px${d.refreshRateHz?` · ${d.refreshRateHz} Hz`:''}`:'Belum tersedia';
+  const battery=d.batteryPercent===null?'Belum tersedia':`${Math.max(0,Math.min(100,d.batteryPercent))}% · ${d.batteryStatus}${d.batteryTemperatureC!==undefined?` · ${Number(d.batteryTemperatureC).toFixed(1)}°C`:''}`;
+  const lastError=d.lastErrorMessage?`<div class="${state.currentError?'device-alert':'device-recovered'}"><span class="device-alert-icon">${state.currentError?'!':'↗'}</span><div><b>${esc(d.lastErrorTitle||'Error terakhir')}</b><br>${esc(d.lastErrorMessage)}<br><small>${d.lastErrorAtMs?esc(fmt(d.lastErrorAtMs)):'Waktu error tidak tersedia'} · ${d.errorCount} error tercatat</small></div></div>`:d.extractorStatus==='unknown'?`<div class="device-recovered">Data diagnostik belum dikirim. Perangkat perlu membuka APK v2.5.5 atau lebih baru.</div>`:`<div class="device-noerror">✓ Tidak ada error aktif yang dilaporkan oleh APK ini.</div>`;
+  const details=`<details class="device-details"><summary>LIHAT SPESIFIKASI & DIAGNOSTIK LENGKAP</summary><div class="device-details-grid">
+   ${detailCell('CHIPSET / SOC',[d.socManufacturer,d.socModel].filter(Boolean).join(' ')||d.hardware)}${detailCell('CPU / ABI',`${d.cpuCores||'—'} core · ${d.cpuAbi||'ABI tidak tersedia'}`)}
+   ${detailCell('RAM',ram)}${detailCell('PENYIMPANAN',storage)}${detailCell('LAYAR',screen)}${detailCell('DENSITY',d.densityDpi?`${d.densityDpi} DPI`:'Belum tersedia')}
+   ${detailCell('CODENAME / PRODUCT',`${d.deviceCodename||'—'} / ${d.product||'—'}`)}${detailCell('HARDWARE',d.hardware)}
+   ${detailCell('ANDROID / API',`${d.androidVersion||'—'} / ${d.androidSdk||'—'}`)}${detailCell('SECURITY PATCH',d.securityPatch)}
+   ${detailCell('BATERAI',battery)}${detailCell('VERSI APK',`${d.appVersion||'—'} · Code ${d.appVersionCode||'—'}`)}
+   ${detailCell('STATUS SHIZUKU',shizukuLabel)}${detailCell('STATUS EXTRACTOR',extractorLabel)}
+   ${detailCell('TAHAP TERAKHIR',d.diagnosticStage)}${detailCell('PESAN DIAGNOSTIK',d.diagnosticMessage)}
+   ${detailCell('TOTAL ERROR',`${d.errorCount} error`)}${detailCell('DURASI EKSTRAK TERAKHIR',d.lastExtractDurationMs?`${(d.lastExtractDurationMs/1000).toFixed(1)} detik`:'Belum ada data')}
+   ${detailCell('STATUS LISENSI',d.licenseState)}${detailCell('DEVICE INFO VERSION',d.infoReceived?'Lengkap / pernah diterima':'Belum diterima')}
+   ${detailCell('UID LISENSI',`…${d.uid.slice(-8)}`)}${detailCell('ID SESI',`…${d.sessionId.slice(-8)}`)}
+  </div></details>`;
+  return `<article class="device-intel-card"><div class="device-intel-head"><div class="device-avatar">▣</div><div class="device-main"><div class="device-name">${esc(name)}</div><div class="device-owner">${esc(d.label)} · Serial •••• ${esc(d.keyLast4)}<br>${esc(d.appVersion)} · Terakhir aktif ${esc(fmt(d.lastSeen))}</div></div><span class="device-health ${state.key}">${state.label}</span></div>
+  <div class="device-quick-grid"><div class="device-quick"><small>SHIZUKU</small><strong>${esc(shizukuLabel)}</strong></div><div class="device-quick"><small>EXTRACTOR</small><strong>${esc(extractorLabel)}</strong></div><div class="device-quick"><small>ANDROID</small><strong>${esc(d.androidVersion||'—')} · ${esc(d.androidSdk||'—')}</strong></div></div>
+  ${lastError}<div class="device-card-footer"><span>${d.isOnline?'<span class="live-dot"></span>Aktif sekarang':'Offline'}</span><span>${esc(fmt(d.lastSeen))}</span></div>${details}</article>`;
+ }).join('');
+}
+
+function currentDeviceRows(){return deviceRows}
+function renderAdminNotifications(data){adminNotifications=data||{};const items=Object.entries(adminNotifications).map(([id,v])=>({id,...(v||{})})).sort((a,b)=>(b.createdAtMs||0)-(a.createdAtMs||0));if(!items.length){$('adminNotificationList').innerHTML='<div class="empty">Belum ada notifikasi yang dikirim.</div>';return}
+$('adminNotificationList').innerHTML=items.slice(0,40).map(n=>`<article class="notice-admin" data-notice-id="${esc(n.id)}"><div class="itemtop"><div><strong>${esc(n.title||'Tanpa judul')}</strong><div class="meta">${esc(fmt(n.createdAtMs))} · ${n.active?'Aktif':'Disembunyikan'}</div></div><span class="status ${n.active?'':'off'}">${n.active?'TERBIT':'NONAKTIF'}</span></div><div class="meta" style="margin-top:9px;white-space:pre-wrap">${esc(n.body||'')}</div>${n.url?`<div class="meta">${esc(n.url)}</div>`:''}<div class="notice-admin-actions"><button class="btn secondary toggle-notice">${n.active?'SEMBUNYIKAN':'TERBITKAN LAGI'}</button><button class="btn danger delete-notice">HAPUS</button></div></article>`).join("");
+$('adminNotificationList').querySelectorAll('[data-notice-id]').forEach(card=>{const id=card.dataset.noticeId;card.querySelector('.toggle-notice').onclick=async()=>{try{await update(ref(db,`appNotifications/${id}`),{active:!adminNotifications[id]?.active})}catch(e){alert(e.message)}};card.querySelector('.delete-notice').onclick=async()=>{if(!confirm('Hapus notifikasi ini dari Firebase?'))return;try{await remove(ref(db,`appNotifications/${id}`))}catch(e){alert(e.message)}}})}
+function flattenScriptInstallEvents(data){
+ const output=[];
+ Object.entries(data||{}).forEach(([uid,eventMap])=>{
+  Object.entries(eventMap||{}).forEach(([eventId,event])=>{
+   if(!event||typeof event!=='object')return;
+   const license=records.find(r=>r.uid===uid)||null;
+   output.push({uid,eventId,fileName:String(event.fileName||'Nama file tidak tersedia'),createdAtMs:Number(event.createdAtMs||0),ownerLabel:license?.label||'Lisensi tidak ditemukan',keyLast4:license?.keyLast4||'----'});
+  });
+ });
+ return output.sort((x,y)=>y.createdAtMs-x.createdAtMs);
+}
+function showInstallBrowserNotification(event){
+ if(!('Notification' in window)||Notification.permission!=='granted')return;
+ const owner=event.ownerLabel||'Pengguna Ryuza';
+ const body=`${owner} memasang ${event.fileName} • Key •••• ${event.keyLast4}`;
+ try{
+  const notice=new Notification('Ryuza Official • Pemasangan berhasil',{body,tag:`ryuza-install-${event.eventId}`,renotify:false});
+  notice.onclick=()=>{window.focus();showAdminPage('installEvents');notice.close()};
+ }catch(error){console.warn('Browser notification unavailable:',error)}
+}
+function renderScriptInstallEvents(data){
+ installEventsData=data||{};
+ const events=flattenScriptInstallEvents(installEventsData);
+ $('installEventTotal').textContent=String(events.length);
+ $('installEventBadge').textContent=String(events.length>99?'99+':events.length);
+ $('installEventConnection').textContent='REALTIME AKTIF';$('installEventConnection').className='status';
+ $('installBrowserNotificationStatus').textContent=(!('Notification' in window)?'TIDAK DIDUKUNG':Notification.permission==='granted'?'AKTIF':Notification.permission==='denied'?'DIBLOKIR':'BELUM AKTIF');
+ const list=$('scriptInstallEventList');
+ if(!events.length){list.innerHTML='<div class="empty">Belum ada pemasangan script yang tercatat. Event akan muncul setelah APK versi baru melaporkan pemasangan berhasil.</div>';return}
+ list.innerHTML=events.slice(0,150).map(e=>`<article class="notice-admin"><div class="itemtop"><div><strong>▣ ${esc(e.fileName)}</strong><div class="meta">${esc(e.ownerLabel)} · Serial key •••• ${esc(e.keyLast4)}</div></div><span class="status">BERHASIL</span></div><div class="device-footer"><span>${esc(fmt(e.createdAtMs))}</span><span>File ZIP saja</span></div></article>`).join('');
+}
+async function enableInstallBrowserNotifications(){
+ if(!('Notification' in window)){alert('Browser ini tidak mendukung notifikasi desktop. Buka tab Aktivitas Pasang untuk melihat event realtime.');return}
+ try{const permission=await Notification.requestPermission();$('installBrowserNotificationStatus').textContent=permission==='granted'?'AKTIF':permission==='denied'?'DIBLOKIR':'BELUM AKTIF';if(permission==='granted')alert('Notifikasi pemasangan berhasil diaktifkan. Biarkan dashboard terbuka agar pemberitahuan realtime diterima.');else alert('Izin notifikasi belum diberikan. Kamu masih bisa melihat pemasangan pada daftar realtime.')}catch(error){alert(error.message||'Tidak dapat meminta izin notifikasi browser.')}
+}
+async function refreshInstallEvents(){
+ try{const snap=await get(ref(db,'scriptInstallEvents'));renderScriptInstallEvents(snap.val()||{});$('installEventConnection').textContent='DATA DIPERBARUI';}
+ catch(error){$('installEventConnection').textContent='GAGAL MEMUAT';$('installEventConnection').className='status off';$('scriptInstallEventList').innerHTML=`<div class="empty">Gagal membaca /scriptInstallEvents: ${esc(error.message||'PERMISSION_DENIED')}</div>`}
+}
+
+async function loadVersionSettings(){
+ hideMsg('versionSettingsMsg');
+ $('versionSettingsStatus').textContent='MEMUAT…';$('versionSettingsStatus').className='status history';
+ try{
+  const snap=await get(ref(db,'appControl'));const v=snap.val()||{};
+  $('latestVersionCodeInput').value=String(Number(v.latestVersionCode||55));
+  $('latestVersionNameInput').value=String(v.latestVersionName||'2.5.5');
+  $('minSupportedVersionCodeInput').value=String(Number(v.minSupportedVersionCode||0));
+  $('versionUpdateMessageInput').value=String(v.updateMessage||'Versi APK kamu sudah terlalu lama. Silahkan update APK, cek di Saluran Ryuza Official.');
+  $('versionSettingsStatus').textContent='TERHUBUNG';$('versionSettingsStatus').className='status';
+ }catch(e){$('versionSettingsStatus').textContent='GAGAL MEMUAT';$('versionSettingsStatus').className='status off';showMsg('versionSettingsMsg',e.message||'Gagal membaca pengaturan versi.','bad')}
+}
+function stopLiveStats(){if(notificationsUnsubscribe){notificationsUnsubscribe();notificationsUnsubscribe=null}if(installEventsUnsubscribe){installEventsUnsubscribe();installEventsUnsubscribe=null}if(presenceUnsubscribe){presenceUnsubscribe();presenceUnsubscribe=null}if(licensesUnsubscribe){licensesUnsubscribe();licensesUnsubscribe=null}if(serverOffsetUnsubscribe){serverOffsetUnsubscribe();serverOffsetUnsubscribe=null}if(liveStatsTimer){clearInterval(liveStatsTimer);liveStatsTimer=null}presenceData={};deviceRows=[];presenceLoadError=false;presenceErrorText="";installEventsData={};installEventsFirstSnapshot=true;knownInstallEventIds.clear()}
+function startLiveStats(){
+ stopLiveStats();$('liveConnection').textContent="MENGHUBUNGKAN…";$('liveConnection').className="status";
+ licensesUnsubscribe=onValue(ref(db,"licenses"),snap=>{const obj=snap.val()||{};records=Object.entries(obj).map(([uid,v])=>({uid,...v})).sort((a,b)=>(b.createdAtMs||0)-(a.createdAtMs||0));renderRecords();renderLiveStats();renderScriptInstallEvents(installEventsData)},error=>{$('liveConnection').textContent="LISENSI ERROR";showMsg("listMsg",error.message||"Gagal membaca lisensi.","bad")});
+ serverOffsetUnsubscribe=onValue(ref(db,".info/serverTimeOffset"),snap=>{serverTimeOffset=Number(snap.val()||0);renderLiveStats()});
+ notificationsUnsubscribe=onValue(ref(db,"appNotifications"),snap=>renderAdminNotifications(snap.val()||{}),error=>showMsg("notificationMsg",error.message||"Gagal membaca notifikasi.","bad"));
+ installEventsUnsubscribe=onValue(ref(db,"scriptInstallEvents"),snap=>{
+  const data=snap.val()||{};const events=flattenScriptInstallEvents(data);
+  if(installEventsFirstSnapshot){events.forEach(e=>knownInstallEventIds.add(`${e.uid}/${e.eventId}`));installEventsFirstSnapshot=false}
+  else{events.forEach(e=>{const key=`${e.uid}/${e.eventId}`;if(!knownInstallEventIds.has(key)){knownInstallEventIds.add(key);showInstallBrowserNotification(e)}})}
+  renderScriptInstallEvents(data);
+ },error=>{$('installEventConnection').textContent='RULES / KONEKSI ERROR';$('installEventConnection').className='status off';$('scriptInstallEventList').innerHTML=`<div class="empty">Tidak dapat membaca /scriptInstallEvents: ${esc(error.message||'PERMISSION_DENIED')}. Periksa Firebase Rules versi 2.5.4.</div>`});
+ presenceUnsubscribe=onValue(ref(db,"presence"),snap=>{presenceData=snap.val()||{};presenceLoadError=false;presenceErrorText="";$('liveConnection').textContent="REALTIME AKTIF";$('liveConnection').className="status";renderLiveStats()},error=>{$('liveConnection').textContent="RULES / KONEKSI ERROR";$('liveConnection').className="status off";presenceLoadError=true;presenceErrorText=error?.message||error?.code||"PERMISSION_DENIED";renderLiveStats()});
+ liveStatsTimer=setInterval(renderLiveStats,15000);
+}
+function renderRecords(){renderLiveStats();const q=$('search').value.trim().toLowerCase();const filtered=records.filter(r=>`${r.label||""} ${r.keyLast4||""}`.toLowerCase().includes(q));$('listInfo').textContent=`${filtered.length} lisensi • ${records.length} total`;
+if(!filtered.length){$('list').innerHTML='<div class="empty">Belum ada serial key yang cocok.</div>';return}
+$('list').innerHTML=filtered.map(r=>{const expired=!r.expiresAtMs||r.expiresAtMs<=Date.now();const active=!!r.active&&!expired;return `<article class="item" data-uid="${esc(r.uid)}"><div class="itemtop"><div><div class="keyhint">RYUZA-••••-${esc(r.keyLast4||"----")}</div><div class="meta">${esc(r.label||"Tanpa nama")} • Dibuat ${esc(fmt(r.createdAtMs))}</div></div><span class="status ${active?"":"off"}">${!r.active?"DICABUT":expired?"KEDALUWARSA":"AKTIF"}</span></div><div class="itemgrid"><label>NAMA / CATATAN<input class="edit-label" maxlength="80" value="${esc(r.label||"")}"></label><label>KEDALUWARSA<input class="edit-expiry" type="datetime-local" value="${r.expiresAtMs?localInput(r.expiresAtMs):""}"></label></div><div class="meta">Berlaku sampai: ${esc(fmt(r.expiresAtMs))}</div><div class="itemactions"><button class="btn save-btn">SIMPAN</button><button class="btn ${r.active?"danger":"good"} toggle-btn">${r.active?"CABUT AKSES":"AKTIFKAN"}</button><button class="btn danger delete-btn">HAPUS DATA</button></div></article>`}).join("");
+$('list').querySelectorAll('.item').forEach(card=>{const uid=card.dataset.uid;card.querySelector('.save-btn').onclick=async()=>{const label=card.querySelector('.edit-label').value.trim();const value=card.querySelector('.edit-expiry').value;const ms=value?new Date(value).getTime():0;if(!ms||!Number.isFinite(ms))return alert('Tanggal kedaluwarsa tidak valid.');try{await update(ref(db,`licenses/${uid}`),{label,expiresAtMs:ms,updatedAtMs:Date.now()});await loadRecords()}catch(e){alert(e.message)}};card.querySelector('.toggle-btn').onclick=async()=>{const r=records.find(x=>x.uid===uid);const next=!r.active;if(!confirm(next?'Aktifkan kembali key ini?':'Cabut akses key ini sekarang?'))return;try{await update(ref(db,`licenses/${uid}`),{active:next,updatedAtMs:Date.now()});await loadRecords()}catch(e){alert(e.message)}};card.querySelector('.delete-btn').onclick=async()=>{if(!confirm('Hapus data lisensi ini? Akun Auth akan tetap ada, tetapi key tidak bisa membuka APK sampai datanya dibuat lagi.'))return;try{await remove(ref(db,`licenses/${uid}`));await loadRecords()}catch(e){alert(e.message)}}})}
+$('loginBtn').onclick=async()=>{hideMsg('loginMsg');const email=$('email').value.trim(),password=$('password').value;if(!email||!password)return showMsg('loginMsg','Email dan password harus diisi.','bad');$('loginBtn').disabled=true;try{const result=await signInWithEmailAndPassword(auth,email,password);await ensureAdmin(result.user);$('loginPanel').classList.add('hidden');$('dashboard').classList.remove('hidden');$('logoutBtn').classList.remove('hidden');showAdminPage('overview');await loadRecords();await loadVersionSettings();startLiveStats()}catch(e){showMsg('loginMsg',e.message||'Login admin gagal.','bad')}finally{$('loginBtn').disabled=false}};
+$('logoutBtn').onclick=()=>signOut(auth);$('refreshBtn').onclick=()=>loadRecords().catch(e=>showMsg('listMsg',e.message,'bad'));$('search').oninput=renderRecords;
+$('createBtn').onclick=async()=>{hideMsg('createMsg');$('createdBox').classList.add('hidden');const key=normaliseKey($('serial').value);const label=$('label').value.trim()||'Ryuza User';const expiryValue=$('expiry').value;const expiresAtMs=expiryValue?new Date(expiryValue).getTime():0;if(key.length<20||key.length>64||!/^[A-Z0-9_-]+$/.test(key)||(key.match(/[A-Z]/g)||[]).length<6||(key.match(/[0-9]/g)||[]).length<4||new Set(key.replace(/[-_]/g,'')).size<10)return showMsg('createMsg','Key baru harus 20–64 karakter, minimal 6 huruf, 4 angka, dan 10 karakter unik.','bad');if(!expiresAtMs||!Number.isFinite(expiresAtMs)||expiresAtMs<=Date.now())return showMsg('createMsg','Tanggal kedaluwarsa harus di masa depan.','bad');$('createBtn').disabled=true;
+try{const c=await credentialsFor(key);let userCred;try{userCred=await createUserWithEmailAndPassword(creatorAuth,c.email,c.password)}catch(e){if(e.code==='auth/email-already-in-use')userCred=await signInWithEmailAndPassword(creatorAuth,c.email,c.password);else throw e}const uid=userCred.user.uid;await signOut(creatorAuth);await set(ref(db,`licenses/${uid}`),{label,keyLast4:key.slice(-4),active:true,expiresAtMs,createdAtMs:Date.now(),updatedAtMs:Date.now()});createdKey=key;$('createdKey').textContent=key;$('createdInfo').textContent=`Tersimpan • berlaku sampai ${fmt(expiresAtMs)}. Simpan kode ini dan kirim ke pengguna.`;$('createdBox').classList.remove('hidden');$('serial').value='';showMsg('createMsg','Serial key berhasil disimpan ke Firebase.','ok');await loadRecords()}catch(e){try{await signOut(creatorAuth)}catch{}showMsg('createMsg',e.message||'Gagal menyimpan serial key.','bad')}finally{$('createBtn').disabled=false}};
+$('copyBtn').onclick=async()=>{try{await navigator.clipboard.writeText(createdKey);showMsg('createMsg','Serial key berhasil disalin.','ok')}catch{showMsg('createMsg','Clipboard tidak tersedia. Salin kode secara manual.','bad')}};
+$('reloadVersionSettingsBtn').onclick=()=>loadVersionSettings();
+$('deviceSearch').addEventListener('input',()=>renderDeviceIntelligence(currentDeviceRows()));
+$('deviceFilter').addEventListener('change',()=>renderDeviceIntelligence(currentDeviceRows()));
+$('deviceRefreshBtn').onclick=async()=>{const btn=$('deviceRefreshBtn');btn.disabled=true;try{const snap=await get(ref(db,'presence'));presenceData=snap.val()||{};renderLiveStats()}catch(e){showMsg('listMsg',e.message||'Gagal menyegarkan perangkat.','bad')}finally{btn.disabled=false}};
+$('saveVersionSettingsBtn').onclick=async()=>{
+ hideMsg('versionSettingsMsg');
+ const latest=Number($('latestVersionCodeInput').value),minimum=Number($('minSupportedVersionCodeInput').value);
+ const name=$('latestVersionNameInput').value.trim(),message=$('versionUpdateMessageInput').value.trim();
+ if(!Number.isSafeInteger(latest)||latest<1)return showMsg('versionSettingsMsg','Version Code terbaru harus bilangan bulat minimal 1.','bad');
+ if(!Number.isSafeInteger(minimum)||minimum<0)return showMsg('versionSettingsMsg','Versi minimum harus bilangan bulat 0 atau lebih.','bad');
+ if(minimum>0&&latest>0&&minimum>latest)return showMsg('versionSettingsMsg','Versi minimum tidak boleh lebih tinggi dari versi terbaru.','bad');
+ if(!name||name.length>30)return showMsg('versionSettingsMsg','Nama versi terbaru wajib diisi (maksimal 30 karakter).','bad');
+ if(!message||message.length>500)return showMsg('versionSettingsMsg','Pesan wajib diisi (maksimal 500 karakter).','bad');
+ $('saveVersionSettingsBtn').disabled=true;
+ try{
+  await update(ref(db,'appControl'),{latestVersionCode:latest,latestVersionName:name,minSupportedVersionCode:minimum,updateMessage:message});
+  $('versionSettingsStatus').textContent='TERSIMPAN';$('versionSettingsStatus').className='status';
+  showMsg('versionSettingsMsg','Pengaturan versi berhasil disimpan ke Firebase (/appControl). APK yang sudah mendukung minimumVersion akan membaca pengaturan ini saat pemeriksaan lisensi berikutnya.','ok');
+ }catch(e){showMsg('versionSettingsMsg',e.message||'Gagal menyimpan pengaturan versi.','bad')}
+ finally{$('saveVersionSettingsBtn').disabled=false}
+};
+$('enableInstallBrowserNotifications').onclick=enableInstallBrowserNotifications;
+$('refreshInstallEventsBtn').onclick=refreshInstallEvents;
+$('sendNotificationBtn').onclick=async()=>{hideMsg('notificationMsg');const title=$('notificationTitle').value.trim(),body=$('notificationBody').value.trim(),url=$('notificationUrl').value.trim();if(!title||!body)return showMsg('notificationMsg','Judul dan isi notifikasi wajib diisi.','bad');if(url&&!/^https:\/\//i.test(url))return showMsg('notificationMsg','Link tambahan harus menggunakan HTTPS.','bad');if(title.length>80||body.length>1000||url.length>500)return showMsg('notificationMsg','Isi notifikasi melebihi batas karakter.','bad');$('sendNotificationBtn').disabled=true;try{const notificationRef=push(ref(db,'appNotifications'));await set(notificationRef,{title,body,url,createdAtMs:Date.now(),active:true});$('notificationTitle').value='Update APK Ryuza Official';$('notificationBody').value='Versi terbaru tersedia. Buka Saluran WhatsApp Ryuza Official untuk melihat dan mengunduh APK terbaru: https://whatsapp.com/channel/0029VbAR6qO8kyyWG2te832B';$('notificationUrl').value='https://whatsapp.com/channel/0029VbAR6qO8kyyWG2te832B';showMsg('notificationMsg','Notifikasi berhasil diterbitkan ke Firebase untuk APK lama yang mendukung pengumuman.','ok')}catch(e){showMsg('notificationMsg',e.message||'Gagal mengirim notifikasi.','bad')}finally{$('sendNotificationBtn').disabled=false}};
+onAuthStateChanged(auth,async user=>{if(!user){stopLiveStats();$('loginPanel').classList.remove('hidden');$('dashboard').classList.add('hidden');$('logoutBtn').classList.add('hidden');$('connection').textContent='FIREBASE READY';adminUid='';return}try{await ensureAdmin(user);$('loginPanel').classList.add('hidden');$('dashboard').classList.remove('hidden');$('logoutBtn').classList.remove('hidden');showAdminPage('overview');await loadRecords();await loadVersionSettings();startLiveStats()}catch(e){stopLiveStats();$('loginPanel').classList.remove('hidden');$('dashboard').classList.add('hidden');$('logoutBtn').classList.add('hidden');showMsg('loginMsg',e.message,'bad');$('connection').textContent='ADMIN NOT SET'}});
+
+const adminPageTitles={overview:'Ringkasan',licenses:'Lisensi & serial key',devices:'Device Intelligence',notifications:'Pengumuman & notifikasi',versionSettings:'Pengaturan versi APK',installEvents:'Aktivitas pemasangan script'};
+function showAdminPage(name){
+ const target=document.querySelector(`[data-page="${name}"]`);if(!target)return;
+ document.querySelectorAll('.tab-page').forEach(page=>page.classList.toggle('active',page===target));
+ document.querySelectorAll('[data-page-target]').forEach(button=>{const active=button.dataset.pageTarget===name;button.classList.toggle('active',active);if(active)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current')});
+}
+document.querySelectorAll('[data-page-target]').forEach(button=>button.addEventListener('click',()=>showAdminPage(button.dataset.pageTarget)));
+document.querySelectorAll('[data-go-page]').forEach(button=>button.addEventListener('click',()=>showAdminPage(button.dataset.goPage)));
+const defaultExpiry=new Date(Date.now()+30*86400000);$('expiry').value=localInput(defaultExpiry.getTime());
+</script></body></html>
