@@ -1,0 +1,48 @@
+{
+  "rules": {
+    "vipCatalog": {
+      ".read": true,
+      ".write": false
+    },
+    "vipSettingsPublic": {
+      ".read": true,
+      ".write": "auth != null && root.child('admins').child(auth.uid).val() === true && newData.exists()",
+      ".validate": "newData.hasChildren(['whatsapp'])",
+      "whatsapp": {
+        ".validate": "newData.isString() && newData.val().matches(/^[1-9][0-9]{7,14}$/)"
+      },
+      "$other": {
+        ".validate": false
+      }
+    },
+    "vipProducts": {
+      ".read": "auth != null && root.child('admins').child(auth.uid).val() === true",
+      ".write": false
+    },
+    "vipOrders": {
+      ".read": "auth != null && root.child('admins').child(auth.uid).val() === true",
+      ".write": false
+    },
+    "vipCustomerOrders": {
+      ".write": false,
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || root.child('admins').child(auth.uid).val() === true)"
+      }
+    },
+    "vipSettings": {
+      ".read": "auth != null && root.child('admins').child(auth.uid).val() === true",
+      ".write": "auth != null && root.child('admins').child(auth.uid).val() === true && newData.exists()",
+      ".validate": "newData.hasChildren(['whatsapp'])",
+      "whatsapp": {
+        ".validate": "newData.isString() && newData.val().matches(/^[1-9][0-9]{7,14}$/)"
+      },
+      "$other": {
+        ".validate": false
+      }
+    },
+    "vipRateLimits": {
+      ".read": false,
+      ".write": false
+    }
+  }
+}
