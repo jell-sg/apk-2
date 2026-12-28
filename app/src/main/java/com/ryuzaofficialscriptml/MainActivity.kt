@@ -1755,6 +1755,107 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun firebaseWrite(endpoint: String, body: JSONObject, bearerToken: String, method: String = "PUT"): JSONObject {
+        var connection: HttpURLConnection? = null
+        try {
+            val separator = if (endpoint.contains("?")) "&" else "?"
+            val url = "$endpoint${separator}auth=${java.net.URLEncoder.encode(bearerToken, "UTF-8")}"
+            connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = method
+                connectTimeout = 12000
+                readTimeout = 15000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setRequestProperty("Accept", "application/json")
+            }
+            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty().trim()
+            if (status !in 200..299) {
+                val msg = try { JSONObject(raw).optString("error") } catch (_: Exception) { if (raw.startsWith("<")) "VIP backend unavailable" else "HTTP $status" }
+                throw IllegalStateException(if (msg.isBlank()) "HTTP $status" else msg)
+            }
+            return if (raw.isBlank() || raw == "null") JSONObject() else JSONObject(raw)
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun vipGenerateOrderId(): String {
+        val seed = java.security.SecureRandom()
+        val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        return buildString {
+            append("VIP-")
+            repeat(4) { append(alphabet[seed.nextInt(alphabet.length)]) }
+            append('-')
+            repeat(6) { append(alphabet[seed.nextInt(alphabet.length)]) }
+        }
+    }
+
+    private fun vipCreateOrderDirect(data: JSONObject): JSONObject {
+        val productId = data.optString("productId").trim()
+        val plan = data.optString("plan").trim()
+        val name = data.optString("name").trim()
+        val contact = data.optString("contact").trim()
+        require(productId.isNotBlank()) { "VIP product unavailable" }
+        require(plan in listOf("1", "7", "30", "90", "permanent")) { "Invalid VIP duration" }
+        require(name.isNotBlank() && contact.isNotBlank()) { "Enter name and contact" }
+        val (token, uid) = vipCustomerAuth()
+        val product = firebaseGet("$firebaseDatabaseUrl/vipCatalog/$productId.json", token)
+        require(product.length() > 0 && product.optBoolean("active", false)) { "VIP product unavailable" }
+        val prices = product.optJSONObject("prices") ?: JSONObject()
+        val amount = prices.optLong(plan, -1L)
+        require(amount > 0L) { "Selected plan unavailable" }
+        val paymentSettings = runCatching { firebaseGet("$firebaseDatabaseUrl/vipSettingsPublic.json", token) }.getOrDefault(JSONObject())
+        val whatsapp = paymentSettings.optString("whatsapp")
+        val nowMs = System.currentTimeMillis()
+        val orderId = vipGenerateOrderId()
+        val payment = JSONObject().put("method", "qris").put("whatsapp", whatsapp)
+        val order = JSONObject()
+            .put("id", orderId)
+            .put("customerUid", uid)
+            .put("productId", productId)
+            .put("productName", product.optString("name"))
+            .put("plan", plan)
+            .put("amount", amount)
+            .put("name", name)
+            .put("contact", contact)
+            .put("status", "unpaid")
+            .put("createdAt", nowMs)
+            .put("updatedAt", nowMs)
+            .put("payment", payment)
+        firebaseWrite("$firebaseDatabaseUrl/vipOrders/$orderId.json", order, token, "PUT")
+        firebaseWrite("$firebaseDatabaseUrl/vipCustomerOrders/$uid/$orderId.json", order, token, "PUT")
+        return order
+    }
+
+    private fun vipMarkPaidDirect(data: JSONObject): JSONObject {
+        val id = data.optString("id").trim()
+        require(id.isNotBlank()) { "Order ID required" }
+        val (token, uid) = vipCustomerAuth()
+        val current = firebaseGet("$firebaseDatabaseUrl/vipCustomerOrders/$uid/$id.json", token)
+        require(current.length() > 0) { "VIP order not found" }
+        val state = current.optString("status")
+        require(state == "unpaid" || state == "pending") { "VIP order can no longer be updated" }
+        val nowMs = System.currentTimeMillis()
+        val patch = JSONObject().put("status", "pending").put("updatedAt", nowMs).put("paidAt", nowMs)
+        firebaseWrite("$firebaseDatabaseUrl/vipOrders/$id.json", patch, token, "PATCH")
+        firebaseWrite("$firebaseDatabaseUrl/vipCustomerOrders/$uid/$id.json", patch, token, "PATCH")
+        val updated = firebaseGet("$firebaseDatabaseUrl/vipCustomerOrders/$uid/$id.json", token)
+        if (!updated.has("payment")) {
+            val settings = runCatching { firebaseGet("$firebaseDatabaseUrl/vipSettingsPublic.json", token) }.getOrDefault(JSONObject())
+            val payment = JSONObject().put("method", "qris").put("whatsapp", settings.optString("whatsapp"))
+            val paymentPatch = JSONObject().put("payment", payment)
+            firebaseWrite("$firebaseDatabaseUrl/vipOrders/$id.json", paymentPatch, token, "PATCH")
+            firebaseWrite("$firebaseDatabaseUrl/vipCustomerOrders/$uid/$id.json", paymentPatch, token, "PATCH")
+            updated.put("payment", payment)
+        }
+        updated.put("status", "pending").put("updatedAt", nowMs).put("paidAt", nowMs)
+        return updated
+    }
+
+
     private fun openLicensedApp() {
         createNotificationChannel()
         loadCatalogLocalState()
@@ -2958,8 +3059,20 @@ class MainActivity : Activity() {
     private fun createNativeVipPage(): View {
         val page=NativeVipPage(this,uiLanguage()=="en",
             api={name,data->
-                val (token,_)=vipCustomerAuth()
-                firebasePost("https://us-central1-skinml-8871f.cloudfunctions.net/$name",JSONObject().put("data",data),token).optJSONObject("result") ?: throw IllegalStateException("VIP server returned no result")
+                when(name){
+                    "vipCreateOrder" -> runCatching {
+                        val (token,_) = vipCustomerAuth()
+                        firebasePost("https://us-central1-skinml-8871f.cloudfunctions.net/$name",JSONObject().put("data",data),token).optJSONObject("result") ?: throw IllegalStateException("VIP server returned no result")
+                    }.getOrElse { vipCreateOrderDirect(data) }
+                    "vipMarkPaid" -> runCatching {
+                        val (token,_) = vipCustomerAuth()
+                        firebasePost("https://us-central1-skinml-8871f.cloudfunctions.net/$name",JSONObject().put("data",data),token).optJSONObject("result") ?: throw IllegalStateException("VIP server returned no result")
+                    }.getOrElse { vipMarkPaidDirect(data) }
+                    else -> {
+                        val (token,_) = vipCustomerAuth()
+                        firebasePost("https://us-central1-skinml-8871f.cloudfunctions.net/$name",JSONObject().put("data",data),token).optJSONObject("result") ?: throw IllegalStateException("VIP server returned no result")
+                    }
+                }
             },
             read={path->
                 val (token,uid)=vipCustomerAuth()
